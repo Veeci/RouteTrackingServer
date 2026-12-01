@@ -862,7 +862,9 @@ the tests.
     `nosniff` on `/`, `no-cache`, a deep link, the SHA in `version.json`, the worker's JavaScript type and `immutable`.
     Last, it expects **401** from `/api/v1/admin/overview` and from a WebSocket handshake on `/ws/v1/admin/fleet`
     without credentials. Only the admin port answers 401 there. The public port answers 404, so a proxy pointed at
-    8080 fails. `--static` skips the last two, for CI, where no app runs behind the image.
+    8080 fails. `--static` skips the last two, for CI, where no app runs behind the image. The WebSocket check sends
+    `--http1.1`, because over https (staging's `tailscale serve`) curl negotiates HTTP/2, which drops the `Connection`
+    and `Upgrade` headers, so Ktor sees a plain GET and answers 404 instead of 401.
   - TC-12-HOST-04 is `e2e/smoke/deployed.spec.ts`. It runs only with `RTS_SMOKE_URL`, which also drops the
     `vite preview` web server and limits the run to `e2e/smoke`. The normal E2E run ignores that folder. It logs in
     with `RTS_STAGING_TOKEN`, opens the map, waits for "Live" (the fleet socket through nginx) and expects no console
