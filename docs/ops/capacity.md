@@ -1,6 +1,6 @@
 # Capacity of the staging laptop
 
-T10.7, run on 2026-12-02. This page records what limited a simulated driver fleet on staging, what the server did
+T10.7, first run on 2026-12-02. T10.7 stays open until the run from inside the tailnet. This page records what limited a simulated driver fleet on staging, what the server did
 under that load, and what it means for sizing production (T10.5).
 
 ## The answer
