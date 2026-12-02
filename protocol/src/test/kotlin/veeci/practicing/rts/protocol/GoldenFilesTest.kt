@@ -1,6 +1,5 @@
 package veeci.practicing.rts.protocol
 
-import tools.jackson.dataformat.yaml.YAMLMapper
 import com.networknt.schema.InputFormat
 import com.networknt.schema.SchemaLocation
 import com.networknt.schema.SchemaRegistry
@@ -16,6 +15,7 @@ import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
