@@ -186,7 +186,9 @@ jobs:
           ./gradlew --quiet :tools:simulator:installDist
           sim=tools/simulator/build/install/simulator/bin/simulator
           # Captured, not printed: the driver token stays out of the log. On failure the output holds only the status.
-          out="$("$sim" token --role DRIVER --name "Staging smoke driver" --url "$STAGING_URL")" || {
+          # One fixed user id: every deploy logs in as the same smoke driver instead of adding a user to staging.
+          out="$("$sim" token --role DRIVER --name "Staging smoke driver" \
+            --user-id 5a0e5a0e-0000-4000-8000-00000000d71e --url "$STAGING_URL")" || {
             echo "$out"
             echo "::error::No driver token from $STAGING_URL/api/v1/dev/tokens"
             exit 1

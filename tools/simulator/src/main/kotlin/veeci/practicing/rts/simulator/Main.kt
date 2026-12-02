@@ -25,8 +25,9 @@ import kotlin.time.Instant
 
 private const val USAGE = """Usage: simulator <command> [options]
 
-simulator token --role GUEST|DRIVER|OPERATOR|ADMIN [--name NAME] [--url URL]
+simulator token --role GUEST|DRIVER|OPERATOR|ADMIN [--name NAME] [--user-id UUID] [--url URL]
   Creates a user and prints an access token for it (dev and test servers only).
+  --user-id UUID            log in as this user, created on first use (default: a new user each time)
   --url URL                 server                 (default http://localhost:8080)
   On staging, set the environment variable STAGING_ACCESS_TOKEN; it goes in the X-Staging-Token header.
 
@@ -112,7 +113,7 @@ fun main(args: Array<String>) {
 
 private suspend fun token(options: Map<String, String>): Boolean {
     val role = options["role"] ?: return false.also { println(USAGE) }
-    val created = devToken(options["url"] ?: "http://localhost:8080", role, options["name"])
+    val created = devToken(options["url"] ?: "http://localhost:8080", role, options["name"], options["user-id"])
     created?.let { (userId, token) ->
         println("userId: $userId")
         println("token:  $token")

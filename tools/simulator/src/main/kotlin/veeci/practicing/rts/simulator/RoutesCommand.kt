@@ -15,30 +15,37 @@ import veeci.practicing.rts.protocol.ProtocolJson
 import veeci.practicing.rts.simulator.routes.RouteLoad
 import veeci.practicing.rts.simulator.routes.RouteLoadOptions
 
-/** A new user from the dev token endpoint, as `userId to token`, or null after printing why not. */
+/**
+ * A user from the dev token endpoint, as `userId to token`, or null after printing why not. Without [userId] the server
+ * creates a new user. With it, the server logs in as that user, and creates it on first use.
+ */
 internal suspend fun devToken(
     url: String,
     role: String,
     displayName: String? = null,
-): Pair<String, String>? = HttpClient(CIO).use { devToken(it, url, role, displayName, System.getenv(STAGING_TOKEN_ENV)) }
+    userId: String? = null,
+): Pair<String, String>? = HttpClient(CIO).use { devToken(it, url, role, displayName, System.getenv(STAGING_TOKEN_ENV), userId) }
 
 /**
  * Staging puts the dev routes behind `StagingGate` (phase 1.5), so [stagingToken], when set, goes in its header. It comes
  * from the environment, not an option, so the secret stays out of the process list and the shell history.
  */
+@Suppress("LongParameterList") // one parameter per request field, plus the client, the URL and the gate's secret
 internal suspend fun devToken(
     http: HttpClient,
     url: String,
     role: String,
     displayName: String?,
     stagingToken: String?,
+    userId: String? = null,
 ): Pair<String, String>? {
     val name = displayName?.let { ""","displayName":"$it"""" } ?: ""
+    val user = userId?.let { ""","userId":"$it"""" } ?: ""
     val response =
         http.post("$url/api/v1/dev/tokens") {
             contentType(ContentType.Application.Json)
             stagingToken?.takeIf { it.isNotEmpty() }?.let { header(STAGING_TOKEN_HEADER, it) }
-            setBody("""{"role":"$role"$name}""")
+            setBody("""{"role":"$role"$name$user}""")
         }
     if (!response.status.isSuccess()) return null.also { println("${response.status}: ${response.bodyAsText()}") }
     val body = ProtocolJson.parseToJsonElement(response.bodyAsText()).jsonObject
