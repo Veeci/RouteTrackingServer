@@ -165,7 +165,7 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
   Laptop 1 was dropped on 2026-12-02, so backups stay on the laptop's disk.
 - [x] T1b.2 `migrate` entry point in the image; `deploy.sh` uses it instead of `DB_MIGRATEONSTART`.
 - [x] T1b.3 `StagingGate` plugin and the dev token route in staging, with tests.
-- [ ] T1b.4 Check Funnel's forwarding headers; client IP for rate limiting in staging. **Code done:** the
+- [x] T1b.4 Check Funnel's forwarding headers; client IP for rate limiting in staging. **Code done:** the
   `http.trustForwardedHeaders` flag. The header check on the laptop is done (2026-12-02), and it found a gap, so
   this task stays open. Finding: Funnel sends `X-Forwarded-For` (the real client address), `X-Forwarded-Proto: https`,
   `X-Forwarded-Host` and `Tailscale-Funnel-Request: ?1`. The app container sees the peer `172.18.0.1` (the Docker
@@ -175,9 +175,10 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
   limits need a code change (trust the Docker bridge peer on the public port).
   `tailscale serve` (8443 and 8444) also sends `X-Forwarded-Proto: https`.
   Fixed on 2026-12-02: `isLocalPeer` in `RequestGuards.kt` trusts loopback and private-address peers when
-  `http.trustForwardedHeaders` is on, and staging's `compose.yml` turns it on by default. Leave the box unticked until
-  the deploy shows per-client rate limits. To confirm, use up one client's limit and check that a phone on another
-  network still gets `200` (`docs/ops/staging-setup.md`, step 6.5).
+  `http.trustForwardedHeaders` is on, and staging's `compose.yml` turns it on by default. Confirmed after the deploy
+  on 2026-12-02 (`docs/ops/staging-setup.md`, step 6.5): the Mac's `x-ratelimit-remaining` fell by 1 while a phone on
+  mobile data loaded the page 5 times in the same window, so each client has its own bucket. Forcing a `429` from the
+  Mac did not work, because each request through the tailnet takes about 1 second.
 - [x] T1b.5 `deploy/staging/compose.yml`, `deploy.sh`, `backup.sh`.
 - [x] T1b.6 Tailscale OAuth client and policy (`tag:ci`, `tag:staging`), deploy SSH key, GitHub environment `staging` with its secrets, and the repository variable `STAGING_URL`.
   Done 2026-12-01: OAuth client, `tag:ci` grant on ports 22, 8443 and 8444, deploy SSH key, environment `staging` with
