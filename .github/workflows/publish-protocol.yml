@@ -1,0 +1,41 @@
+name: Publish protocol
+
+# Publishes the wire contract library for the Android SDK to GitHub Packages.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "protocol/**"
+      - "gradle/libs.versions.toml"
+  workflow_dispatch:
+
+concurrency:
+  group: publish-protocol
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: Test & publish rts-protocol
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Test and publish 1.0.${{ github.run_number }}
+        run: ./gradlew :protocol:check :protocol:publish -PprotocolVersion=1.0.${{ github.run_number }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summary
+        run: echo "Published \`veeci.practicing:rts-protocol:1.0.${{ github.run_number }}\`" >> "$GITHUB_STEP_SUMMARY"
