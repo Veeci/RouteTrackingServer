@@ -150,8 +150,9 @@ At 17 to 19 drivers the server acked in 11 ms on average (p95 of each 10 s windo
 
 ## Side findings
 
-- `/metrics` answers on the public Funnel URL to anyone. It shows pool sizes, socket counts and JVM details. It helped
-  this test, but it should answer only on the admin port, or behind the staging gate.
+- `/metrics` answered on the public Funnel URL to anyone, with pool sizes, socket counts and JVM details. It now
+  answers 404 to Funnel requests (`Metrics.kt`). The next run must sample it on the laptop: run the sampler there with
+  `BASE_URL=http://127.0.0.1:8080`, or through `ssh rts-staging curl -s 127.0.0.1:8080/metrics`.
 - A simulator run writes to the staging database. These runs stored about 7 300 fixes and about 1 460 outbox rows,
   under the `sim-driver-NNN` users that every run reuses.
 

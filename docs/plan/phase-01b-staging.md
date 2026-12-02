@@ -155,8 +155,8 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
 
 - Logs: `docker compose logs -f app` on the laptop (JSON lines with `traceId`).
 - Metrics: read them on the laptop with `curl 127.0.0.1:8080/metrics`. Staging runs no Prometheus.
-  Funnel forwards every path to the app, so `/metrics` is also public through Funnel. It holds counts and timings,
-  no personal data. Closing it is a follow-up (see As built).
+  Funnel forwards every path to the app, but `/metrics` answers 404 to any request with Funnel's
+  `Tailscale-Funnel-Request` header (follow-up closed on 2026-12-02).
 - Traces: the OpenTelemetry agent stays off unless enabled by `APP_OPTS`.
 
 ## Tasks
@@ -261,8 +261,8 @@ The DEP, SEC, NET and OPS cases are manual and run on the laptop after T1b.1 and
 
 ### Follow-ups found while building
 
-- `/metrics` is public through Funnel. Options: a `tailscale funnel` path mapping that publishes only `/api`, `/ws`
-  and `/health`, or the staging gate on `/metrics` too.
+- Done 2026-12-02: `/metrics` was public through Funnel. It now answers 404 to requests with the
+  `Tailscale-Funnel-Request` header, which Funnel adds and `tailscale serve`, loopback and the compose network never send.
 - Trusted peers for the forwarded headers, as above.
 
 ## Manual results (2026-12-02)

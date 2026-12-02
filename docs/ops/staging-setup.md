@@ -356,10 +356,14 @@ Points worth knowing:
 - Binding the app to `127.0.0.1` matters. Docker publishes ports by writing its own iptables rules, which bypass
   `ufw`. A plain `"8080:8080"` would expose the app to everyone on your home network.
 - The app listens on two ports (phase 12a). 8080 is the public port behind Funnel: drivers, guests, trips, routes, dev
-  tokens, health and metrics. 8081 is the admin port (`HTTP_ADMINPORT`). The `/api/v1/admin` routes and the
+  tokens, health and metrics. `/metrics` answers 404 to a request that came through Funnel (it carries the header
+  `Tailscale-Funnel-Request`), so read it on the laptop with `curl 127.0.0.1:8080/metrics`. 8081 is the admin port (`HTTP_ADMINPORT`). The `/api/v1/admin` routes and the
   `/ws/v1/admin` sockets answer only there, and the routes of 8080 answer there too. Both are on loopback. The admin
   dashboard reaches 8081 through its nginx (`admin-web`, 8090), and operators reach nginx through `tailscale serve`
   on port 8443 (phase 12f).
+- The rate limit is 300 requests a minute per client (`HTTP_RATELIMITPERMINUTE`, default in `compose.yml`). To change
+  it, for example for a load test, add `HTTP_RATELIMITPERMINUTE=<n>` to `/srv/rts/.env` and run `deploy.sh` with the
+  current tag. Delete the line afterwards to go back to 300.
 - `admin-web` keeps its own tag in `/srv/rts/current-admin-web-tag`. A manual deploy of a commit from before 12f has
   no dashboard image, so `deploy.sh` keeps the running dashboard and says so.
 - `deploy.sh` runs the migrations with `docker compose run --rm --no-deps --entrypoint /app/bin/migrate app`. The
