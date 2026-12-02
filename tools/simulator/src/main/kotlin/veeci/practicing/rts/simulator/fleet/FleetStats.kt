@@ -33,6 +33,11 @@ data class Spread(
 
 /** What a fleet run counts, from many coroutines at once. */
 class FleetStats {
+    private companion object {
+        const val CAUSE_LENGTH = 80
+    }
+
+
     val connectedDrivers = AtomicInteger()
     val batches = AtomicInteger()
     val accepted = AtomicInteger()
@@ -43,6 +48,15 @@ class FleetStats {
     val deltas = AtomicInteger()
     val clusters = AtomicInteger()
     val connectedDashboards = AtomicInteger()
+
+    val failureCauses = ConcurrentHashMap<String, AtomicInteger>()
+
+    /** Counts a failed connection under its exception's class and the start of its message. */
+    fun connectionFailed(e: Exception) {
+        connectionFailures.incrementAndGet()
+        val cause = "${e::class.simpleName}: ${e.message?.take(CAUSE_LENGTH)}"
+        failureCauses.computeIfAbsent(cause) { AtomicInteger() }.incrementAndGet()
+    }
 
     fun rejected(reason: String) {
         rejected.computeIfAbsent(reason) { AtomicInteger() }.incrementAndGet()
@@ -72,6 +86,7 @@ data class FleetReport(
                 it.value.get()
             }}, ${stats.connectionFailures.get()} failed connections",
             "Ack latency: $ackLatency",
+            "Failed connections by cause: ${stats.failureCauses.mapValues { it.value.get() }}",
             "Dashboards: ${stats.connectedDashboards.get()} connected, ${stats.deltas.get()} deltas, ${stats.clusters.get()} clusters",
             "Gap between deltas: $gaps; expected $expectedGap ± $tolerance at p95: ${if (cadenceOk) "OK" else "OUT OF RANGE"}",
         )

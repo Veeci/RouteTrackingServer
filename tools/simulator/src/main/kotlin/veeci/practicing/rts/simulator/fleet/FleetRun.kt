@@ -6,6 +6,7 @@ import io.ktor.client.engine.cio.endpoint
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -19,6 +20,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import veeci.practicing.rts.protocol.Ack
@@ -29,7 +32,10 @@ import veeci.practicing.rts.protocol.FleetSubscribe
 import veeci.practicing.rts.protocol.ProtocolJson
 import veeci.practicing.rts.simulator.BatchHooks
 import veeci.practicing.rts.simulator.DriverClient
+import veeci.practicing.rts.simulator.STAGING_TOKEN_ENV
+import veeci.practicing.rts.simulator.STAGING_TOKEN_HEADER
 import veeci.practicing.rts.simulator.TrackPoint
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -111,7 +117,7 @@ class FleetRun(
                     welcomed = true
                 },
                 onAck = { ack -> record(ack, sentAt.remove(ack.seq)) },
-                onConnectionFailed = { stats.connectionFailures.incrementAndGet() },
+                onConnectionFailed = { stats.connectionFailed(it) },
             )
         client.hooks =
             object : BatchHooks {
@@ -201,10 +207,14 @@ class FleetRun(
     }
 }
 
-/** The dev token endpoint and the WebSocket tickets, with a wait and a retry when the server answers 429. */
+/**
+ * The dev token endpoint and the WebSocket tickets, with a wait and a retry when the server answers 429. On staging the
+ * token endpoint is behind `StagingGate`, so [stagingToken], when set, goes in its header (only on that endpoint).
+ */
 class DevTokens(
     private val http: HttpClient,
     private val baseUrl: String,
+    private val stagingToken: String? = System.getenv(STAGING_TOKEN_ENV),
 ) {
     suspend fun issue(
         role: String,
@@ -216,6 +226,7 @@ class DevTokens(
             "$baseUrl/api/v1/dev/tokens",
             null,
             """{"role":"$role","displayName":"$name","userId":"$userId"}""",
+            stagingToken,
         )
 
     suspend fun ticket(token: String): String = field("ticket", "$baseUrl/api/v1/admin/ws-tickets", token, null)
@@ -225,31 +236,48 @@ class DevTokens(
         url: String,
         token: String?,
         body: String?,
+        stagingHeader: String? = null,
     ): String {
+        var lastFailure: IOException? = null
         repeat(ATTEMPTS) {
             val response =
-                http.post(url) {
-                    token?.let(::bearerAuth)
-                    body?.let {
-                        contentType(ContentType.Application.Json)
-                        setBody(it)
+                try {
+                    // Few at a time, so the client reuses kept-alive connections instead of opening one per driver at
+                    // once. Tailscale Funnel completes only about 4 new TLS connections a second and drops the rest.
+                    parallel.withPermit {
+                        http.post(url) {
+                            token?.let(::bearerAuth)
+                            stagingHeader?.takeIf { it.isNotEmpty() }?.let { header(STAGING_TOKEN_HEADER, it) }
+                            body?.let {
+                                contentType(ContentType.Application.Json)
+                                setBody(it)
+                            }
+                        }
                     }
+                } catch (e: IOException) {
+                    lastFailure = e // connect or TLS timeout: the same wait as a 429
+                    null.also { delay(RETRY_DELAY) }
                 }
-            if (response.status.isSuccess()) {
-                return ProtocolJson
-                    .parseToJsonElement(response.bodyAsText())
-                    .jsonObject
-                    .getValue(name)
-                    .jsonPrimitive.content
+            if (response != null) {
+                if (response.status.isSuccess()) {
+                    return ProtocolJson
+                        .parseToJsonElement(response.bodyAsText())
+                        .jsonObject
+                        .getValue(name)
+                        .jsonPrimitive.content
+                }
+                check(response.status == HttpStatusCode.TooManyRequests) { "$url: ${response.status} ${response.bodyAsText()}" }
+                delay(response.headers["Retry-After"]?.toLongOrNull()?.seconds ?: RETRY_DELAY)
             }
-            check(response.status == HttpStatusCode.TooManyRequests) { "$url: ${response.status} ${response.bodyAsText()}" }
-            delay(response.headers["Retry-After"]?.toLongOrNull()?.seconds ?: RETRY_DELAY)
         }
-        error("$url: still 429 after $ATTEMPTS attempts; raise HTTP_RATELIMITPERMINUTE on the server")
+        throw IllegalStateException("$url: still failing after $ATTEMPTS attempts (429 or no connection)", lastFailure)
     }
+
+    private val parallel = Semaphore(PARALLEL_REQUESTS)
 
     private companion object {
         const val ATTEMPTS = 10
+        const val PARALLEL_REQUESTS = 4
         val RETRY_DELAY = 5.seconds
     }
 }

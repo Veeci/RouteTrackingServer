@@ -101,7 +101,7 @@ Secrets: platform secret store → env vars (`DB_PASSWORD`, `JWT_SECRET`, `REDIS
 - [x] T10.4 Multi-instance E2E harness: two app instances + Postgres + Redis in Testcontainers (or compose).
 - [ ] T10.5 `prod` environment: app, managed Postgres with backups, secrets, promotion job with approval, rolling strategy.
 - [x] T10.6 Dashboards, alerts, runbook; retention job.
-- [ ] T10.7 Capacity test and report (`docs/ops/capacity.md`).
+- [x] T10.7 Capacity test and report (`docs/ops/capacity.md`). Funnel capped the run at about 20 connections per client, so the server's own ceiling needs a run from inside the tailnet.
 
 ## Test plan
 
