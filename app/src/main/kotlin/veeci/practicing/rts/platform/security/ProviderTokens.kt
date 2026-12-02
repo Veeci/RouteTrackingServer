@@ -28,8 +28,9 @@ import kotlin.time.Duration
  * and an unknown `kid` (the provider rotated its keys) costs one fetch, rate limited so that forged `kid` values
  * cannot make the server hammer the provider.
  *
- * Only staff log in through the provider. A valid token without a staff role has proven who the caller is, but not
- * that they may use the API: [actorOf] returns null and the caller gets 403, not 401 (see `configureAuthentication`).
+ * Staff, drivers and guests log in through the provider. A valid token without any of their roles has proven who the
+ * caller is, but not that they may use the API: [actorOf] returns null and the caller gets 403, not 401 (see
+ * `configureAuthentication`).
  */
 class ProviderTokens(
     private val config: OidcConfig,
@@ -53,7 +54,11 @@ class ProviderTokens(
                 .acceptLeeway(leeway.inWholeSeconds) as JWTVerifier.BaseVerification
         ).build(clock)
 
-    /** The caller a verified token speaks for, or null when it has no staff role (or no subject). */
+    /**
+     * The caller a verified token speaks for, or null when it has none of the four roles (or no subject). An account
+     * acts in one role. When it holds several, the widest wins: ADMIN, OPERATOR, DRIVER, then GUEST. The order matters
+     * because Keycloak's default roles give every account the guest role, so a driver or a staff member holds it too.
+     */
     fun actorOf(token: Payload): Actor? {
         val subject = token.subject?.takeIf { it.isNotBlank() }
         val roles = rolesIn(token)
@@ -61,10 +66,22 @@ class ProviderTokens(
             when {
                 config.adminRole in roles -> Role.ADMIN
                 config.operatorRole in roles -> Role.OPERATOR
+                config.driverRole in roles -> Role.DRIVER
+                config.guestRole in roles -> Role.GUEST
                 else -> null
             }
         return if (subject != null && role != null) Actor(userIdOf(subject), role) else null
     }
+
+    /** The name the token gives the person (Keycloak's `name`, then `preferred_username`, then `email`), or null. */
+    fun displayNameOf(token: Payload): String? =
+        NAME_CLAIMS.firstNotNullOfOrNull { claim ->
+            token
+                .getClaim(claim)
+                .asString()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        }
 
     /**
      * The server's user id for the provider's `sub`. A provider's subject need not be a UUID (Auth0 writes
@@ -99,6 +116,7 @@ class ProviderTokens(
         private const val CACHE_HOURS = 24L
         private const val FETCHES_PER_MINUTE = 10L
         private const val TIMEOUT_MS = 2_000
+        private val NAME_CLAIMS = listOf("name", "preferred_username", "email")
 
         /** RFC 4122's namespace for URLs; the name hashed under it is the issuer URL plus the subject. */
         private val URL_NAMESPACE = UUID.fromString("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
