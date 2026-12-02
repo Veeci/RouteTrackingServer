@@ -28,6 +28,7 @@ private const val USAGE = """Usage: simulator <command> [options]
 simulator token --role GUEST|DRIVER|OPERATOR|ADMIN [--name NAME] [--url URL]
   Creates a user and prints an access token for it (dev and test servers only).
   --url URL                 server                 (default http://localhost:8080)
+  On staging, set the environment variable STAGING_ACCESS_TOKEN; it goes in the X-Staging-Token header.
 
 simulator driver --token TOKEN [options]
   Replays a recorded route against the driver endpoint, like a phone that drives it.

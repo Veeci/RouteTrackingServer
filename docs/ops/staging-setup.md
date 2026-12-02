@@ -348,7 +348,7 @@ These files are in the repository. Nothing to type in. Each deploy copies the fi
 | [`deploy/staging/smoke-admin-web.sh`](../../deploy/staging/smoke-admin-web.sh) | `bash smoke-admin-web.sh <base-url> [sha]`: the dashboard's files, headers, the worker's MIME type, and a 401 from the admin port through the proxy. `deploy.sh`, the deploy job and CI run it |
 | [`deploy/staging/backup.sh`](../../deploy/staging/backup.sh) | Nightly `pg_dump` of the app's database, and of Keycloak's when it runs, kept 14 days in `/srv/rts/backups` on the laptop |
 | [`deploy/keycloak/staging/rts-realm.json`](../../deploy/keycloak/staging/rts-realm.json) | The staging realm `rts`: the roles, the dashboard's client and the token lifetimes of the development realm, with no users. Its redirect URLs read `ADMIN_WEB_URL` from `.env`. Each deploy copies it to `/srv/rts/keycloak/`. CI's `check-realms.sh` keeps it in step with the development realm |
-| [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) | After CI succeeds on a push to `main`: join the tailnet, copy the files, run `deploy.sh`, smoke-test the dashboard through `tailscale serve` (and in a browser once `STAGING_ACCESS_TOKEN` is set), then a smoke test through Funnel from a second runner and a job summary. `workflow_dispatch` with `image_sha` redeploys any earlier image |
+| [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) | After CI succeeds on a push to `main`: join the tailnet, copy the files, run `deploy.sh`, smoke-test the dashboard through `tailscale serve` (and in a browser once `STAGING_ACCESS_TOKEN` is set), then a smoke test through Funnel from a second runner (readiness, and a simulator replay of `straight_2km.gpx` that fails unless every batch is acked) and a job summary. `workflow_dispatch` with `image_sha` redeploys any earlier image |
 | [`deploy/admin-web/`](../../deploy/admin-web/) | The dashboard's `Dockerfile` and `nginx.conf`. CI builds `ghcr.io/veeci/route-tracking-admin-web:<sha>` next to the server image |
 
 Points worth knowing:
@@ -405,7 +405,7 @@ In the repository, open **Settings**, then **Environments**, then **New environm
 | `TS_OAUTH_SECRET` | From step 5.1 |
 | `STAGING_SSH_KEY` | The whole private key: `cat ~/.ssh/rts-staging-deploy` |
 | `STAGING_KNOWN_HOSTS` | `cat ~/rts-staging-known-hosts`. The file must come from `ssh-keyscan` with the short name `rts-staging` (step 3.6), because the workflow connects to `deploy@rts-staging`. A scan of the full `.ts.net` name does not match and the deploy fails with "Host key verification failed" |
-| `STAGING_ACCESS_TOKEN` | Optional: the same value as in `/srv/rts/.env`. With it, each deploy also logs in to the dashboard in a real browser (TC-12-HOST-04). Each run adds one OPERATOR user named "Staging smoke" |
+| `STAGING_ACCESS_TOKEN` | The same value as in `/srv/rts/.env`. The Funnel smoke job needs it for the driver replay (T2.9), and fails without it; each run adds one DRIVER user named "Staging smoke driver". With it, each deploy also logs in to the dashboard in a real browser (TC-12-HOST-04), which adds one OPERATOR user named "Staging smoke" |
 | `STAGING_SMOKE_USERNAME`, `STAGING_SMOKE_PASSWORD` | Only after step 6.7: the Keycloak account `smoke`. With them, the browser smoke test logs in through Keycloak instead of the dev login |
 
 3. Add the variable `STAGING_URL` = `https://rts-staging.<tailnet>.ts.net`, with no trailing slash, as a
