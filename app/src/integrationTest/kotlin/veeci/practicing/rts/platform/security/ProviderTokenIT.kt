@@ -1,5 +1,6 @@
 package veeci.practicing.rts.platform.security
 
+import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -7,6 +8,7 @@ import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.post
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -99,7 +101,7 @@ class ProviderTokenIT {
         }
 
     @Test
-    fun `a valid token without a staff role is refused with 403 NO_STAFF_ROLE, not 401`() =
+    fun `a valid token without any known role is refused with 403 NO_STAFF_ROLE, not 401`() =
         app {
             val response = overview(provider.token(roles = listOf("offline_access", "uma_authorization")))
 
@@ -107,6 +109,25 @@ class ProviderTokenIT {
             response.problem().code shouldBe "NO_STAFF_ROLE"
             response.headers[HttpHeaders.WWWAuthenticate] shouldBe null
             response.shouldMatchContract()
+        }
+
+    @Test
+    fun `a token without any known role reaches neither the trip API nor the driver and guest sockets`() =
+        app {
+            val noRole = provider.token(roles = listOf("offline_access", "driver", "guest"))
+
+            client.get(TRIPS) { bearerAuth(noRole) }.status shouldBe HttpStatusCode.Forbidden
+            val ws = createClient { install(WebSockets) }
+            shouldThrowAny { ws.webSocket(DRIVER_SOCKET, request = { bearerAuth(noRole) }) { incoming.receive() } }
+            shouldThrowAny { ws.webSocket(GUEST_SOCKET, request = { bearerAuth(noRole) }) { incoming.receive() } }
+        }
+
+    @Test
+    fun `a provider driver or guest gets 403 from the admin API and no ticket`() =
+        app {
+            overview(provider.driver()).status shouldBe HttpStatusCode.Forbidden
+            overview(provider.guest()).status shouldBe HttpStatusCode.Forbidden
+            client.post(TICKETS) { bearerAuth(provider.driver()) }.status shouldBe HttpStatusCode.Forbidden
         }
 
     @Test
@@ -141,5 +162,9 @@ class ProviderTokenIT {
     private companion object {
         const val OVERVIEW = "/api/v1/admin/overview"
         const val AUDIT = "/api/v1/admin/audit"
+        const val TICKETS = "/api/v1/admin/ws-tickets"
+        const val TRIPS = "/api/v1/trips"
+        const val DRIVER_SOCKET = "/ws/v1/driver"
+        const val GUEST_SOCKET = "/ws/v1/guest"
     }
 }

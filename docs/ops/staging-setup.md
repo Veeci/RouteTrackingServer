@@ -656,6 +656,50 @@ sends operators to it is deployed.
 To turn the real login off again, delete the variable `STAGING_OIDC_ISSUER` and re-run CI on `main`. The next
 dashboard image has the development login. Keycloak keeps running, and the app keeps accepting both kinds of token.
 
+### 6.8 Turn on the driver and guest login (Keycloak)
+
+The server accepts `rts-driver` and `rts-guest` from Keycloak once the commit that added them is deployed. No
+setting changes on the server. The realm needs the new roles, the sign-up page and the mobile client. Keycloak imports
+`staging/rts-realm.json` only when the realm is missing, and the staging realm exists since step 6.7, so a deploy does
+not bring these changes. Make them by hand, once, in the admin console. The steps leave the dashboard and the staff
+accounts as they are.
+
+Open `https://rts-staging.<tailnet>.ts.net:8444/admin`, log in with your master-realm admin, and switch to the realm
+**rts**.
+
+1. Add the two roles. **Realm roles**, then **Create role**:
+   - Name `rts-driver`, description `Maps to the server's DRIVER role. Only staff grant it, never self-registration`.
+   - Name `rts-guest`, description `Maps to the server's GUEST role. Every new account gets it from default-roles-rts`.
+2. Make every new account a guest. **Realm settings**, tab **User registration**, **Default roles**, then **Assign
+   role**, **Filter by realm roles**, and pick `rts-guest`. The tab then lists `offline_access`, `uma_authorization`,
+   `rts-guest` and the two `account` roles. Do not add `rts-driver` here.
+3. Turn on the sign-up page. **Realm settings**, tab **Login**: turn on **User registration** and **Email as
+   username**. Leave **Forgot password** and **Verify email** off: staging has no mail server. On the tab
+   **General**, set **Display name** to `RouteTracking`.
+4. Add the mobile client. **Clients**, then **Import client**. Paste the `rts-mobile` object from
+   `deploy/keycloak/staging/rts-realm.json` (the second entry of `clients`), check that **Client ID** reads
+   `rts-mobile`, and press **Save**.
+5. Check the client. Open `rts-mobile`: **Client authentication** is off, only **Standard flow** is on, the valid
+   redirect URI is `veeci.practicing.rts:/oauth2redirect`, and under **Advanced**, **Proof Key for Code Exchange
+   Code Challenge Method** is `S256`. Under **Client scopes**, `rts-mobile-dedicated` lists the mapper
+   `rts-api audience`.
+6. Create a test driver as in [Create a driver](../../deploy/keycloak/README.md#create-a-driver), for example
+   `driver-test@<your domain>`.
+
+Check: open this URL in a browser on the tailnet. Keycloak's login page shows a **Register** link. Register a test
+guest with an email address that you own.
+
+```text
+https://rts-staging.<tailnet>.ts.net:8444/realms/rts/protocol/openid-connect/auth?client_id=rts-mobile&response_type=code&scope=openid&redirect_uri=veeci.practicing.rts:/oauth2redirect&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256
+```
+
+After the sign-up the browser cannot open the `veeci.practicing.rts:` address, which is expected on a computer. In
+the admin console, **Users** lists the new account, and its **Role mapping** shows `default-roles-rts` only, with
+`rts-guest` inside it.
+
+Existing staff accounts also get `rts-guest`, through the default roles. Their staff role wins, so nothing changes
+for them.
+
 ---
 
 ## Part 7. Automatic deploys
@@ -752,6 +796,7 @@ All commands run on the staging laptop. Reach it with `ssh <your-user>@rts-stagi
 | Follow dashboard logs | `sudo docker logs -f rts-staging-admin-web-1` |
 | Follow Keycloak logs | `sudo docker logs -f rts-staging-keycloak-1` |
 | Manage staff accounts | `https://rts-staging.<tailnet>.ts.net:8444/admin`, realm **rts** (step 6.7) |
+| Create a driver | The same console, then [Create a driver](../../deploy/keycloak/README.md#create-a-driver) (step 6.8) |
 | Check the dashboard | `bash /srv/rts/smoke-admin-web.sh http://127.0.0.1:8090` |
 | Dashboard entry state | `tailscale serve status` (8443 and 8444 must say tailnet only) |
 | Funnel state | `tailscale funnel status` |

@@ -128,7 +128,7 @@ fun Application.module(
     configureRequestGuards(config.http)
     configureErrorHandling()
     configureSecurityHeaders()
-    configureAuthentication(get(), get(), getKoin().getOrNull<ProviderTokens>())
+    configureAuthentication(get(), get(), getKoin().getOrNull<ProviderTokens>(), get())
     configureWebSockets(config.ws)
 
     routing {
