@@ -7,6 +7,47 @@ module checks that the code encodes each message to its golden file, decodes the
 the AsyncAPI schema accepts the file. The Kotlin classes, error codes (`WsErrorCodes`) and close codes
 (`WsCloseCodes`) are in the same module.
 
+## Using the library from the SDK
+
+The `protocol` module is published as `veeci.practicing:rts-protocol` to GitHub Packages
+(`https://maven.pkg.github.com/Veeci/RouteTrackingServer`). The `Publish protocol` workflow runs on every
+push to `main` that changes `protocol/**` or the version catalog, runs `:protocol:check`, and publishes
+version `1.0.<run number>`. Pin an exact version. The jar also carries `asyncapi/rts-ws-v1.yaml`.
+
+Requirements for a consumer:
+
+- Java 17 bytecode or newer. The classes are compiled for Java 17, so Android projects can use them.
+- Kotlin 2.3 or newer, with the matching `org.jetbrains.kotlin.plugin.serialization`. The library is built
+  with Kotlin 2.4, and a compiler reads metadata at most one version ahead. Kotlin 2.0 fails with a compiler
+  exception.
+- `kotlinx-serialization-json` comes in as an `api` dependency.
+
+GitHub Packages needs a token to read, even for a public repository. On a developer machine, put a classic
+token with `read:packages` in `~/.gradle/gradle.properties` as `gpr.user` and `gpr.key`. The SDK's CI cannot
+use its own `GITHUB_TOKEN`: Maven packages take their permissions from the linked repository, so only workflows
+in this repository can read them with `GITHUB_TOKEN`, and the package settings have no **Manage Actions access**.
+Store the same kind of token as the secret `GPR_KEY` in the SDK repository and pass it to Gradle as
+the job variables `GPR_USER: Veeci` and `GPR_KEY: ${{ secrets.GPR_KEY }}`. Avoid
+`ORG_GRADLE_PROJECT_gpr.key`: Gradle did not see a variable name with a dot in it on GitHub Actions.
+
+```kotlin
+// settings.gradle.kts of the SDK
+dependencyResolutionManagement {
+    repositories {
+        maven("https://maven.pkg.github.com/Veeci/RouteTrackingServer") {
+            credentials {
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GPR_USER")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GPR_KEY")
+            }
+            content { includeGroup("veeci.practicing") }
+        }
+    }
+}
+```
+
+To try a change before it is merged, run `./gradlew :protocol:publishToMavenLocal` here. It publishes
+`1.0.0-SNAPSHOT`. Add `mavenLocal()` to the SDK's repositories for that test only.
+
 ## Endpoints
 
 | Path | Who | Auth | Purpose |

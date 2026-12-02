@@ -1,5 +1,5 @@
 import { Button, Center, Loader, Paper, Stack, Text, Title } from '@mantine/core';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { describeError, type ErrorText } from '../../api/messages';
 import { type FinishedLogin, finishLogin, OidcError } from '../../auth/oidc/client';
@@ -26,7 +26,10 @@ function errorText(error: unknown): ErrorText {
 
 /** The page the identity provider sends the browser back to (12g). It trades the code for tokens, then moves on. */
 export function CallbackPage() {
-  const search = useRouterState({ select: (state) => state.location.searchStr });
+  // Read once. While the navigation after the login is pending, the router already reports the next page's location,
+  // and a search read from it would start a second exchange with no code, whose error would replace the success.
+  const router = useRouter();
+  const [search] = useState(() => router.state.location.searchStr);
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
 

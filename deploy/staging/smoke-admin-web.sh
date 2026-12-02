@@ -91,7 +91,8 @@ if [ "$STATIC" = false ]; then
   check "/api reaches the admin port: 401 without a token (got ${code})" equals "$code" 401
 
   # The fleet socket: a WebSocket handshake without a ticket is refused with 401 before the upgrade.
-  code="$(status_of "$BASE/ws/v1/admin/fleet" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  # --http1.1: over https curl picks HTTP/2, which drops Connection and Upgrade (a 404 here), and browsers use HTTP/1.1 for WebSockets.
+  code="$(status_of "$BASE/ws/v1/admin/fleet" --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
     -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: c21va2UtdGVzdC1rZXktMTI=')"
   check "/ws reaches the admin port: 401 without a ticket (got ${code})" equals "$code" 401
 fi

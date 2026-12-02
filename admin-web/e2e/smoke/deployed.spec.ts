@@ -50,6 +50,9 @@ test('TC-12-HOST-04: an operator logs in on the deployed dashboard and the live 
   page,
   baseURL,
 }) => {
+  // A cold load from the CI runner through `tailscale serve` is slow: the entry bundle alone took 20 s in one run, and
+  // the map page then loads MapLibre. The default 30 s ran out before the map.
+  test.setTimeout(120_000);
   const appOrigin = new URL(baseURL ?? '').origin;
   const problems = viaProvider ? watchAppConsole(page, appOrigin) : watchConsole(page);
 
@@ -61,7 +64,7 @@ test('TC-12-HOST-04: an operator logs in on the deployed dashboard and the live 
     await logIn(page, 'Staging smoke', 'Operator');
   }
 
-  await expect(page.getByRole('heading', { name: 'Live map' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Live map' })).toBeVisible({ timeout: 60_000 });
   // "Live" appears once the fleet socket is open and its first snapshot arrived.
   const status = page.getByRole('region', { name: 'Map status' });
   await expect(status.getByText('Live', { exact: true })).toBeVisible({ timeout: 15_000 });

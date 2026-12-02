@@ -16,6 +16,8 @@ vi.mock('../../auth/oidc/settings', () => ({
   readOidcSettings: () => null,
 }));
 
+vi.mock('../map/MapPage', () => new Promise(() => undefined));
+
 const PENDING_KEY = 'rts-admin.oidcLogin';
 
 /** A login this tab started, as startLogin leaves it before the trip to the provider. */
@@ -80,6 +82,20 @@ describe('the callback page', () => {
       expect(parts.router.state.location.pathname).toBe('/');
     });
     expect(seen).toHaveLength(1);
+  });
+
+  it('keeps the success while the next page is still loading', async () => {
+    answerTokens();
+    // The map page's chunk never arrives, like MapLibre on a slow link: the navigation to /map stays pending.
+    const { router } = renderApp({ path: pendingLogin('/map') });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/map');
+    });
+    expect(router.state.status).toBe('pending');
+    expect(sessionStore.getState().session).toMatchObject({ role: 'OPERATOR' });
+    expect(screen.getByText('Finishing the login…')).toBeInTheDocument();
+    expect(screen.queryByText('Login failed')).not.toBeInTheDocument();
   });
 
   it('says so when the account has no staff role, and logs nobody in', async () => {

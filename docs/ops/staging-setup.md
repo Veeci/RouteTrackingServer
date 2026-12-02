@@ -422,7 +422,7 @@ In the repository, open **Settings**, then **Environments**, then **New environm
 | `TS_OAUTH_CLIENT_ID` | From step 5.1 |
 | `TS_OAUTH_SECRET` | From step 5.1 |
 | `STAGING_SSH_KEY` | The whole private key: `cat ~/.ssh/rts-staging-deploy` |
-| `STAGING_KNOWN_HOSTS` | `cat ~/rts-staging-known-hosts` |
+| `STAGING_KNOWN_HOSTS` | `cat ~/rts-staging-known-hosts`. The file must come from `ssh-keyscan` with the short name `rts-staging` (step 3.6), because the workflow connects to `deploy@rts-staging`. A scan of the full `.ts.net` name does not match and the deploy fails with "Host key verification failed" |
 | `STAGING_ACCESS_TOKEN` | Optional: the same value as in `/srv/rts/.env`. With it, each deploy also logs in to the dashboard in a real browser (TC-12-HOST-04). Each run adds one OPERATOR user named "Staging smoke" |
 | `STAGING_SMOKE_USERNAME`, `STAGING_SMOKE_PASSWORD` | Only after step 6.7: the Keycloak account `smoke`. With them, the browser smoke test logs in through Keycloak instead of the dev login |
 
@@ -487,7 +487,7 @@ sudo docker stats --no-stream
 
 Your own user is not in the `docker` group, so plain `docker` commands need `sudo` (the `deploy` user does not).
 
-Check: both containers are `running` and `db` is `healthy`, `/health/ready` reports UP including `graph`, and the
+Check: the three containers `db`, `app` and `admin-web` are running (five with Keycloak, step 6.7), `db` is `healthy`, `/health/ready` reports UP including `graph`, and the
 app uses well under its 2 GB limit.
 
 ### 6.3 Check it from a phone on mobile data
@@ -531,8 +531,23 @@ The app has a flag, `HTTP_TRUSTFORWARDEDHEADERS`, that makes the rate limit coun
    sudo -u deploy IMAGE_TAG=$(cat /srv/rts/current-tag) docker compose -p rts-staging -f /srv/rts/compose.yml stop app
    ```
 
+   Debian may install `netcat-traditional`, which ignores the address in `nc -l 127.0.0.1 8080`. Install the OpenBSD
+   version and use its name:
+
    ```bash
-   nc -l 127.0.0.1 8080
+   sudo apt install netcat-openbsd
+   ```
+
+   ```bash
+   nc.openbsd -l 127.0.0.1 8080
+   ```
+
+   The listener needs port 8080 free, so the app must be stopped first. If `nc.openbsd` says the address is in use,
+   the app is still running. If you leave the listener without starting the app again, staging is down. Restart the
+   app with the command in item 3, run from `/srv/rts`:
+
+   ```bash
+   cd /srv/rts && sudo -u deploy IMAGE_TAG=$(cat current-tag) docker compose -p rts-staging -f compose.yml up -d app
    ```
 
 2. From the phone on mobile data, open `https://rts-staging.<tailnet>.ts.net/health/live`. Netcat prints the raw
@@ -624,7 +639,9 @@ sends operators to it is deployed.
    **Filter by realm roles**, and `rts-operator` or `rts-admin`. A user with neither role gets "No staff role" on
    the dashboard.
 
-   Create one more user, `smoke`, with the role `rts-operator` and a long, not temporary password. Add it to the
+   Create one more user, `smoke`, with the role `rts-operator` and a long, not temporary password. Keycloak 26's
+   declarative user profile requires an email, a first name and a last name. Fill in all three for `smoke`. Without
+   them the CI browser smoke test meets the "Update Account Information" page after the password step and fails. Add it to the
    `staging` environment as the secrets `STAGING_SMOKE_USERNAME` and `STAGING_SMOKE_PASSWORD` (step 5.2).
 
 6. Build the dashboard with the real login. Add the **repository variable** `STAGING_OIDC_ISSUER` =
