@@ -43,8 +43,34 @@ class ProviderTokensTest {
     }
 
     @Test
-    fun `no staff role, no roles claim, or a roles claim of the wrong shape gives no actor`() {
+    fun `the driver role maps to DRIVER, and the guest role to GUEST`() {
+        tokens().actorOf(realmRoles("rts-driver"))?.role shouldBe Role.DRIVER
+        tokens().actorOf(realmRoles("rts-guest"))?.role shouldBe Role.GUEST
+    }
+
+    @Test
+    fun `with several roles the widest wins, so the default guest role never hides a driver or staff role`() {
+        // Keycloak's default roles give every account rts-guest, next to offline_access and uma_authorization.
+        val defaults = arrayOf("default-roles-rts", "offline_access", "uma_authorization", "rts-guest")
+
+        tokens().actorOf(realmRoles(*defaults, "rts-driver"))?.role shouldBe Role.DRIVER
+        tokens().actorOf(realmRoles(*defaults, "rts-driver", "rts-operator"))?.role shouldBe Role.OPERATOR
+        tokens().actorOf(realmRoles(*defaults, "rts-driver", "rts-operator", "rts-admin"))?.role shouldBe Role.ADMIN
+        tokens().actorOf(realmRoles(*defaults))?.role shouldBe Role.GUEST
+    }
+
+    @Test
+    fun `the display name is name, then preferred_username, then email`() {
+        tokens().displayNameOf(payload { withClaim("name", "Dana Driver").withClaim("preferred_username", "dana") }) shouldBe "Dana Driver"
+        tokens().displayNameOf(payload { withClaim("name", " ").withClaim("preferred_username", "dana") }) shouldBe "dana"
+        tokens().displayNameOf(payload { withClaim("email", "dana@rts.test") }) shouldBe "dana@rts.test"
+        tokens().displayNameOf(payload {}) shouldBe null
+    }
+
+    @Test
+    fun `no known role, no roles claim, or a roles claim of the wrong shape gives no actor`() {
         tokens().actorOf(realmRoles("offline_access")) shouldBe null
+        tokens().actorOf(realmRoles("driver", "guest")) shouldBe null // the names without the prefix are not ours
         tokens().actorOf(payload {}) shouldBe null
         tokens().actorOf(payload { withClaim("realm_access", "rts-admin") }) shouldBe null
         tokens().actorOf(payload { withClaim("realm_access", mapOf("roles" to "rts-admin")) }) shouldBe null
@@ -66,10 +92,14 @@ class ProviderTokensTest {
 
     @Test
     fun `a flat roles claim and custom role names are read from the config`() {
-        val custom = tokens(config.copy(roleClaim = "roles", adminRole = "boss", operatorRole = "staff"))
+        val custom =
+            tokens(config.copy(roleClaim = "roles", adminRole = "boss", operatorRole = "staff", driverRole = "wheels", guestRole = "rider"))
 
         custom.actorOf(payload { withClaim("roles", listOf("staff")) })?.role shouldBe Role.OPERATOR
         custom.actorOf(payload { withClaim("roles", listOf("boss")) })?.role shouldBe Role.ADMIN
+        custom.actorOf(payload { withClaim("roles", listOf("wheels")) })?.role shouldBe Role.DRIVER
+        custom.actorOf(payload { withClaim("roles", listOf("rider")) })?.role shouldBe Role.GUEST
+        custom.actorOf(payload { withClaim("roles", listOf("rts-driver")) }) shouldBe null
     }
 
     @Test

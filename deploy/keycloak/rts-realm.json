@@ -1,9 +1,10 @@
 {
   "realm": "rts",
-  "displayName": "RouteTracking staff",
+  "displayName": "RouteTracking",
   "enabled": true,
   "sslRequired": "external",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
   "resetPasswordAllowed": false,
   "rememberMe": false,
   "bruteForceProtected": true,
@@ -13,9 +14,23 @@
   "roles": {
     "realm": [
       { "name": "rts-admin", "description": "Maps to the server's ADMIN role" },
-      { "name": "rts-operator", "description": "Maps to the server's OPERATOR role" }
+      { "name": "rts-operator", "description": "Maps to the server's OPERATOR role" },
+      { "name": "rts-driver", "description": "Maps to the server's DRIVER role. Only staff grant it, never self-registration" },
+      { "name": "rts-guest", "description": "Maps to the server's GUEST role. Every new account gets it from default-roles-rts" },
+      { "name": "offline_access", "description": "${role_offline-access}" },
+      { "name": "uma_authorization", "description": "${role_uma_authorization}" },
+      {
+        "name": "default-roles-rts",
+        "description": "${role_default-roles}",
+        "composite": true,
+        "composites": {
+          "realm": ["offline_access", "uma_authorization", "rts-guest"],
+          "client": { "account": ["view-profile", "manage-account"] }
+        }
+      }
     ]
   },
+  "defaultRole": { "name": "default-roles-rts" },
   "clients": [
     {
       "clientId": "rts-admin-web",
@@ -33,6 +48,41 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/login##http://localhost:4174/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "rts-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "rts-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "rts-mobile",
+      "name": "RouteTracking mobile app (driver and guest)",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "frontchannelLogout": false,
+      "redirectUris": [
+        "veeci.practicing.rts:/oauth2redirect"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "veeci.practicing.rts:/oauth2redirect/logout"
       },
       "protocolMappers": [
         {
@@ -79,6 +129,26 @@
       "emailVerified": true,
       "enabled": true,
       "credentials": [{ "type": "password", "value": "nobody-dev-only", "temporary": false }],
+      "realmRoles": ["offline_access", "uma_authorization"]
+    },
+    {
+      "username": "driver",
+      "firstName": "Dana",
+      "lastName": "Driver",
+      "email": "driver@rts.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "driver-dev-only", "temporary": false }],
+      "realmRoles": ["default-roles-rts", "rts-driver"]
+    },
+    {
+      "username": "guest",
+      "firstName": "Gia",
+      "lastName": "Guest",
+      "email": "guest@rts.test",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "guest-dev-only", "temporary": false }],
       "realmRoles": ["default-roles-rts"]
     }
   ]

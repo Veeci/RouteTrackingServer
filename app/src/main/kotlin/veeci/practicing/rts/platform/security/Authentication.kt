@@ -27,6 +27,20 @@ const val AUTH_JWT = "jwt"
 /** The name of the ticket check (phase 11c): only the admin sockets use it, the fleet and the trip one (12a). */
 const val AUTH_TICKET = "ws-ticket"
 
+/**
+ * Keeps the server's own record of a person who logged in through the identity provider. The provider owns the
+ * accounts, but the server keeps a `users` row per person: the admin's driver list, the fleet view's names and disabling
+ * a driver all read it. The dev token endpoint writes that row when it issues a token. A provider token has no such
+ * moment, so the authentication calls [seen] on every request with a provider token, and the identity context writes
+ * the row the first time. It must be idempotent and cheap on repeat calls.
+ */
+fun interface ProviderUsers {
+    suspend fun seen(
+        actor: Actor,
+        displayName: String?,
+    )
+}
+
 /** The authenticated caller, as the Authentication plugin keeps it for the rest of the call. */
 data class ActorPrincipal(
     val actor: Actor,
@@ -47,6 +61,7 @@ fun Application.configureAuthentication(
     tokens: AccessTokens,
     tickets: WsTickets,
     provider: ProviderTokens? = null,
+    providerUsers: ProviderUsers,
 ) {
     install(Authentication) {
         register(TicketAuthentication(tickets))
@@ -57,17 +72,25 @@ fun Application.configureAuthentication(
                 val payload = credential.payload
                 val actor =
                     if (provider != null && payload.issuer == provider.issuer) {
-                        provider.actorOf(payload).also { if (it == null) attributes.put(NoStaffRole, Unit) }
+                        provider.actorOf(payload).also { actor ->
+                            if (actor ==
+                                null
+                            ) {
+                                attributes.put(NoKnownRole, Unit)
+                            } else {
+                                providerUsers.seen(actor, provider.displayNameOf(payload))
+                            }
+                        }
                     } else {
                         tokens.actorOf(payload)
                     }
                 actor?.let(::ActorPrincipal)
             }
             challenge { _, _ ->
-                if (call.attributes.contains(NoStaffRole)) {
+                if (call.attributes.contains(NoKnownRole)) {
                     call.respondPlatformProblem(
                         PlatformError.NO_STAFF_ROLE,
-                        "The identity provider gives this account no operator or admin role.",
+                        "The identity provider gives this account no admin, operator, driver or guest role.",
                     )
                 } else {
                     call.response.headers.append(HttpHeaders.WWWAuthenticate, AuthScheme.Bearer)
@@ -78,8 +101,11 @@ fun Application.configureAuthentication(
     }
 }
 
-/** Set by `validate` when a provider token is valid but has no staff role: the challenge then answers 403. */
-private val NoStaffRole = AttributeKey<Unit>("NoStaffRole")
+/**
+ * Set by `validate` when a provider token is valid but has none of the four roles: the challenge then answers 403. The
+ * code stays NO_STAFF_ROLE (phase 12g) so that clients written against it keep working.
+ */
+private val NoKnownRole = AttributeKey<Unit>("NoKnownRole")
 
 /** The provider's verifier for an RS256 token with the provider's issuer, the server's own for anything else. */
 private fun verifierFor(

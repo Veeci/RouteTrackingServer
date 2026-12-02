@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
 import org.testcontainers.junit.jupiter.Testcontainers
+import veeci.practicing.rts.testing.TestProvider
 import veeci.practicing.rts.testing.TestTokens
 import veeci.practicing.rts.testing.routeSignatures
 import veeci.practicing.rts.testing.testApp
@@ -29,10 +30,22 @@ import veeci.practicing.rts.trip.AuthorizationMatrixIT.Caller.OWNER_GUEST
  * TC-3-SEC-01: who may call which trip route. The matrix is data: one row per route, one expected status per kind
  * of caller. Each cell gets a fresh trip and fresh users and becomes its own test. A route that the app serves but
  * the matrix does not list fails the completeness test, so a new route cannot ship without its row.
+ *
+ * The matrix runs twice: with the server's own dev tokens, and with tokens as the identity provider (Keycloak) writes
+ * them. Both must give the same answers, so a Keycloak driver or guest can do what a dev-token one can, and no more.
  */
 @Testcontainers(disabledWithoutDocker = true)
 class AuthorizationMatrixIT {
     enum class Caller { ANONYMOUS, OWNER_GUEST, OTHER_GUEST, ASSIGNED_DRIVER, OTHER_DRIVER, ADMIN, OPERATOR }
+
+    /** Where the callers' tokens come from. */
+    private class Source(
+        val name: String,
+        val guest: () -> String,
+        val driver: () -> String,
+        val admin: () -> String,
+        val operator: () -> String,
+    )
 
     /** A route, the stage its trip is prepared in (the actions the assigned driver runs first), and the expected statuses. */
     private class Row(
@@ -68,11 +81,25 @@ class AuthorizationMatrixIT {
 
     @TestFactory
     fun `TC-3-SEC-01 authorization matrix`(): List<DynamicTest> {
-        val actual = mutableMapOf<Pair<String, Caller>, Int>()
+        val actual = mutableMapOf<Triple<String, String, Caller>, Int>()
         lateinit var routing: Routing
-        // 7 callers × every route: more requests than the per-IP limit allows in a minute.
-        testApp(env = mapOf("HTTP_RATELIMITPERMINUTE" to "10000"), routes = { routing = this }) {
-            matrix.forEach { row -> row.expected.keys.forEach { caller -> actual[row.route to caller] = call(row, caller).status.value } }
+        val provider = TestProvider()
+        val sources =
+            listOf(
+                Source("dev token", { TestTokens.guest() }, { TestTokens.driver() }, { TestTokens.admin() }, { TestTokens.operator() }),
+                Source("Keycloak", { provider.guest() }, { provider.driver() }, { provider.admin() }, { provider.operator() }),
+            )
+        // 7 callers × every route × 2 sources: more requests than the per-IP limit allows in a minute.
+        provider.use {
+            testApp(env = mapOf("HTTP_RATELIMITPERMINUTE" to "10000") + provider.env, routes = { routing = this }) {
+                sources.forEach { source ->
+                    matrix.forEach { row ->
+                        row.expected.keys.forEach { caller ->
+                            actual[Triple(source.name, row.route, caller)] = call(row, caller, source).status.value
+                        }
+                    }
+                }
+            }
         }
         val served =
             (routing as RoutingNode)
@@ -81,32 +108,37 @@ class AuthorizationMatrixIT {
                 .toSet()
 
         return listOf(dynamicTest("every trip route has a row") { served shouldBe matrix.map { it.route }.toSet() }) +
-            matrix.flatMap { row ->
-                row.expected.map { (caller, status) ->
-                    dynamicTest("${row.route} as $caller is $status") { actual[row.route to caller] shouldBe status }
+            sources.flatMap { source ->
+                matrix.flatMap { row ->
+                    row.expected.map { (caller, status) ->
+                        dynamicTest("${row.route} as $caller (${source.name}) is $status") {
+                            actual[Triple(source.name, row.route, caller)] shouldBe status
+                        }
+                    }
                 }
             }
     }
 
-    /** Prepares a fresh trip and fresh users for one cell, then calls the row's route as [caller]. */
+    /** Prepares a fresh trip and fresh users for one cell, then calls the row's route as [caller], with [source]'s tokens. */
     private suspend fun ApplicationTestBuilder.call(
         row: Row,
         caller: Caller,
+        source: Source,
     ): HttpResponse {
         val api = TripApi(client)
-        val owner = TestTokens.guest()
-        val assigned = TestTokens.driver()
+        val owner = source.guest()
+        val assigned = source.driver()
         val trip = api.created(owner).id
         api.moved(trip, assigned, *row.setUp.toTypedArray())
         val token =
             when (caller) {
                 ANONYMOUS -> null
                 OWNER_GUEST -> owner
-                OTHER_GUEST -> TestTokens.guest()
+                OTHER_GUEST -> source.guest()
                 ASSIGNED_DRIVER -> assigned
-                OTHER_DRIVER -> TestTokens.driver()
-                ADMIN -> TestTokens.admin()
-                OPERATOR -> TestTokens.operator()
+                OTHER_DRIVER -> source.driver()
+                ADMIN -> source.admin()
+                OPERATOR -> source.operator()
             }
         val (method, path) = row.route.split(" ")
         if (path.endsWith(SUMMARY)) awaitSummary(trip)
