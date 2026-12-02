@@ -55,15 +55,17 @@ fun Application.configureRequestGuards(config: HttpConfig) {
  * proxy appended it, and the entries before it came from the client.
  *
  * Two kinds of proxy are known:
- * - With [HttpConfig.trustForwardedHeaders], a peer on loopback, that is, a proxy on this machine (Funnel, T1b.4).
+ * - With [HttpConfig.trustForwardedHeaders], a peer on loopback or a private address: a proxy on this machine. On
+ *   staging, Funnel reaches the container through the Docker bridge (`172.18.0.1`), not loopback (T1b.4). Staging
+ *   publishes the app port on 127.0.0.1 only, so no outside client is a private-address peer.
  * - With an admin port, any peer that reached that port. Staging publishes it on loopback only, and on the compose
  *   network only the dashboard's nginx calls it (phase 12f). nginx sends exactly one address, the operator's.
  */
 private fun XForwardedHeadersConfig.trustKnownProxiesOnly(config: HttpConfig) {
     extractEdgeProxy { origin, headers ->
         val viaAdminPort = config.splitsAdminPort && origin.localPort == config.adminPort
-        val viaLoopbackProxy = config.trustForwardedHeaders && isLoopback(origin.remoteAddress)
-        if (viaAdminPort || viaLoopbackProxy) {
+        val viaLocalProxy = config.trustForwardedHeaders && isLocalPeer(origin.remoteAddress)
+        if (viaAdminPort || viaLocalProxy) {
             headers.forHeader.lastEntry()?.let { client ->
                 origin.remoteHost = client
                 origin.remoteAddress = client
@@ -85,8 +87,12 @@ private fun String?.lastEntry(): String? =
  */
 private val IP_LITERAL = Regex("""\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*""")
 
-internal fun isLoopback(address: String): Boolean =
+internal fun isLocalPeer(address: String): Boolean =
     address == "localhost" ||
-        (address.matches(IP_LITERAL) && runCatching { InetAddress.getByName(address).isLoopbackAddress }.getOrDefault(false))
+        (
+            address.matches(IP_LITERAL) &&
+                runCatching { InetAddress.getByName(address).let { it.isLoopbackAddress || it.isSiteLocalAddress } }
+                    .getOrDefault(false)
+        )
 
 private fun ApplicationCall.isWebSocketUpgrade() = request.headers[HttpHeaders.Upgrade].equals("websocket", ignoreCase = true)
