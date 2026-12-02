@@ -161,14 +161,27 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
 ## Tasks
 
 - [ ] T1b.1 Set up both laptops, Tailscale, Funnel and the backup target by following `docs/ops/staging-setup.md`.
+  **Open:** Part 8 (Laptop 1 as the backup target) was skipped on purpose. Laptop 2 dumps both databases every night
+  at 03:30 to `/srv/rts/backups` and keeps 14 days. So the backups share a disk with staging and do not survive a
+  disk loss. Tick this task when Laptop 1 takes the dumps.
 - [x] T1b.2 `migrate` entry point in the image; `deploy.sh` uses it instead of `DB_MIGRATEONSTART`.
 - [x] T1b.3 `StagingGate` plugin and the dev token route in staging, with tests.
 - [ ] T1b.4 Check Funnel's forwarding headers; client IP for rate limiting in staging. **Code done:** the
-  `http.trustForwardedHeaders` flag. The header check on the laptop is still open.
+  `http.trustForwardedHeaders` flag. The header check on the laptop is done (2026-12-02), and it found a gap, so
+  this task stays open. Finding: Funnel sends `X-Forwarded-For` (the real client address), `X-Forwarded-Proto: https`,
+  `X-Forwarded-Host` and `Tailscale-Funnel-Request: ?1`. The app container sees the peer `172.18.0.1` (the Docker
+  bridge), not loopback. So `trustKnownProxiesOnly` in
+  `app/src/main/kotlin/veeci/practicing/rts/platform/http/RequestGuards.kt` rejects the header and
+  `HTTP_TRUSTFORWARDEDHEADERS` stays off. Staging therefore has one shared rate limit for all testers. Per-tester
+  limits need a code change (trust the Docker bridge peer on the public port), which is out of scope here.
+  `tailscale serve` (8443 and 8444) also sends `X-Forwarded-Proto: https`.
 - [x] T1b.5 `deploy/staging/compose.yml`, `deploy.sh`, `backup.sh`.
-- [ ] T1b.6 Tailscale OAuth client and policy (`tag:ci`, `tag:staging`), deploy SSH key, GitHub environment `staging` with its secrets, and the repository variable `STAGING_URL`.
+- [x] T1b.6 Tailscale OAuth client and policy (`tag:ci`, `tag:staging`), deploy SSH key, GitHub environment `staging` with its secrets, and the repository variable `STAGING_URL`.
+  Done 2026-12-01: OAuth client, `tag:ci` grant on ports 22, 8443 and 8444, deploy SSH key, environment `staging` with
+  6 secrets, and the repository variables `STAGING_URL` and `STAGING_OIDC_ISSUER`.
 - [x] T1b.7 `.github/workflows/deploy-staging.yml`: deploy after CI on main, concurrency guard, smoke test, summary, manual redeploy input.
-- [ ] T1b.8 Prove the failure paths once (below) and record the run links in the PR.
+- [x] T1b.8 Prove the failure paths once (below) and record the run links in the PR. Done 2026-12-02, see
+  [Manual results](#manual-results-2026-12-02).
 - [x] T1b.9 Update conventions: the expand and contract migration rule, and "every merge to main deploys to staging".
 
 ## As built
@@ -247,6 +260,18 @@ The DEP, SEC, NET and OPS cases are manual and run on the laptop after T1b.1 and
 - `/metrics` is public through Funnel. Options: a `tailscale funnel` path mapping that publishes only `/api`, `/ws`
   and `/health`, or the staging gate on `/metrics` too.
 - Trusted peers for the forwarded headers, as above.
+
+## Manual results (2026-12-02)
+
+Runs are on `Veeci/RouteTrackingServer`, under Actions.
+
+| Test | Result | Run |
+|---|---|---|
+| DEP-05 manual rollback to `9341153` | The Deploy step printed `Ready: 9341153…`. The run is red only because of the old `/ws` smoke check. A rollback runs the deploy files of the target SHA, and those predate the `--http1.1` fix (#72). | 46775482677 |
+| DEP-06 reboot of Laptop 2 | Passed. `uptime` showed 1 min and all 5 containers were `Up (healthy)`. Funnel 443 and serve 8443 and 8444 came back, `current-tag` was unchanged, and `/health/ready` was UP through Funnel. No manual step. | none |
+| DEP-02 bad migration (`93962b5`, V900 with invalid SQL) | Passed. Flyway printed "failed! Changes successfully rolled back" and the schema stayed at 23. The Deploy step went red with no `Ready:` line. 0 health checks failed during the run. | 46777801155 |
+| DEP-03 never ready (`f552256`) | Passed. The Deploy step started `f552256` over `9341153`, waited, and printed "App not ready after 180 s". It then recreated the app, printed "Rolled the app back to 9341153392059e2be0dd908c8f1f7ff424d5fd0e" and "Rolled the dashboard back to 9341153392059e2be0dd908c8f1f7ff424d5fd0e", and exited 1. The job is red, as expected. | 46778196375 |
+| TC-1b-NET-01 WebSocket through Funnel | Passed. An echo socket held for 10 minutes. It ran from a Mac, not yet from a phone on mobile data, so repeat it from a phone before you call the phone check done. | none |
 
 ## Test plan
 
