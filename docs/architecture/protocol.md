@@ -23,9 +23,11 @@ Requirements for a consumer:
 - `kotlinx-serialization-json` comes in as an `api` dependency.
 
 GitHub Packages needs a token to read, even for a public repository. On a developer machine, put a classic
-token with `read:packages` in `~/.gradle/gradle.properties` as `gpr.user` and `gpr.key`. In the SDK's CI,
-use `GITHUB_TOKEN`, after you grant the SDK repository read access in the package's settings
-(**Manage Actions access**).
+token with `read:packages` in `~/.gradle/gradle.properties` as `gpr.user` and `gpr.key`. The SDK's CI cannot
+use its own `GITHUB_TOKEN`: Maven packages take their permissions from the linked repository, so only workflows
+in this repository can read them with `GITHUB_TOKEN`, and the package settings have no **Manage Actions access**.
+Store the same kind of token as the secret `GPR_KEY` in the SDK repository and pass it to Gradle as
+`ORG_GRADLE_PROJECT_gpr.user: Veeci` and `ORG_GRADLE_PROJECT_gpr.key: ${{ secrets.GPR_KEY }}`.
 
 ```kotlin
 // settings.gradle.kts of the SDK
