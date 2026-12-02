@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@maplibre/maplibre-gl-style-spec": "26.9.0",
+    "@maplibre/maplibre-gl-style-spec": "26.11.0",
     "@playwright/test": "1.65.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
