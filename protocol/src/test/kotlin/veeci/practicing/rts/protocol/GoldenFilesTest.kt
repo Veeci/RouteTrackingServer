@@ -1,6 +1,6 @@
 package veeci.practicing.rts.protocol
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
+import tools.jackson.dataformat.yaml.YAMLMapper
 import com.networknt.schema.InputFormat
 import com.networknt.schema.SchemaLocation
 import com.networknt.schema.SchemaRegistry
@@ -78,12 +78,11 @@ class GoldenFilesTest {
         .validate(frame, InputFormat.JSON)
 
     private fun asyncApiMessageNames(): Set<String> {
-        val document = YAMLMapper().readTree(javaClass.getResource("/asyncapi/rts-ws-v1.yaml"))
+        val document = javaClass.getResourceAsStream("/asyncapi/rts-ws-v1.yaml")!!.use { YAMLMapper().readTree(it) }
         return document
             .path("components")
             .path("messages")
-            .fieldNames()
-            .asSequence()
+            .propertyNames()
             .toSet()
     }
 
