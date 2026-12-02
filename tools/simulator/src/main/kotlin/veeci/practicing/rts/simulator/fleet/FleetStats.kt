@@ -37,7 +37,6 @@ class FleetStats {
         const val CAUSE_LENGTH = 80
     }
 
-
     val connectedDrivers = AtomicInteger()
     val batches = AtomicInteger()
     val accepted = AtomicInteger()
