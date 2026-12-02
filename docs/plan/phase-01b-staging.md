@@ -5,7 +5,7 @@ Branch: `feat/p1b-staging-repo` · Depends on: 1, 3 (JWT) · Unlocks: real-devic
 **Status: repository half built (2026-11-18, branch `feat/p1b-staging-repo`).** The machine setup (T1b.1), the
 GitHub and Tailscale setup (T1b.6), the Funnel header check (T1b.4) and the failure drills (T1b.8) are manual and
 still open. See [As built](#as-built). Re-scoped on 2026-11-16. The first version of this plan used Fly.io and was deferred on
-2026-10-05, because the project uses free tooling only. This version runs staging on one of two old laptops at
+2026-10-05, because the project uses free tooling only. This version runs staging on one old laptop at
 home, at no cost. The step-by-step machine setup is in [`docs/ops/staging-setup.md`](../ops/staging-setup.md).
 
 ## Goal
@@ -16,10 +16,10 @@ phone on mobile data, and every later phase ships to staging as soon as it merge
 
 ## Scope
 
-**In:** one `staging` environment on Laptop 2, Postgres in Docker on the same laptop, a public URL through
+**In:** one `staging` environment on the staging laptop, Postgres in Docker on the same laptop, a public URL through
 Tailscale Funnel, a deploy job in GitHub Actions that reaches the laptop over the tailnet, migrations before the
 new app starts, secrets kept on the laptop and in GitHub, a readiness-gated deploy with automatic rollback, a smoke
-test, nightly backups to Laptop 1, a token endpoint for testers behind a staging access token.
+test, nightly backups kept on the laptop, a token endpoint for testers behind a staging access token.
 
 **Out:** multiple instances, Redis, alerts, a domain name, uptime guarantees (phase 10).
 
@@ -31,22 +31,23 @@ test, nightly backups to Laptop 1, a token endpoint for testers behind a staging
 Android phone ──HTTPS/WSS──> Tailscale Funnel (rts-staging.<tailnet>.ts.net:443)
                                    │  rides the connection tailscaled opened from the laptop
                                    ▼
-Laptop 2 "rts-staging" (Debian 13, Docker)              Laptop 1 "rts-backup" (Debian 13)
-  tailscaled ──> 127.0.0.1:8080 ──> app container         nightly pg_dump copies
+Laptop "rts-staging" (Debian 13, Docker)
+  tailscaled ──> 127.0.0.1:8080 ──> app container
                                      └─> db container      (later: second instance in phase 10)
                                          (postgres:16, volume)
+  nightly pg_dump ──> /srv/rts/backups (same disk, 14 days)
 GitHub Actions (GitHub-hosted runner) ──tailnet SSH──> deploy@rts-staging: deploy.sh <sha>
 ```
 
 | Part | Choice | Why |
 |---|---|---|
-| Machine | Laptop 2 (i5-4210H, 16 GB, SSD), Debian 13 minimal | The faster CPU parses the Hanoi graph sooner. 16 GB holds the JVM, the graph and Postgres. |
+| Machine | The staging laptop (i5-4210H, 16 GB, SSD), Debian 13 minimal | The faster CPU parses the Hanoi graph sooner. 16 GB holds the JVM, the graph and Postgres. |
 | Public URL | Tailscale Funnel, `https://rts-staging.<tailnet>.ts.net` | Free on all plans, fixed hostname, TLS included. The laptop connects out, so it works behind CGNAT with no router port open. |
 | Database | `postgres:16-alpine` in the same compose project, named volume, no published port | The outbox relay polls every 250 ms. Keeping the database on the same machine keeps that poll off the network. |
 | Image | The `:<sha>` image CI already pushes to `ghcr.io/veeci/route-tracking-server` | The laptop is x86-64, so no multi-arch build is needed. Staging runs the exact image CI built. |
 | Road graph | `/srv/rts/osm/hanoi.osm` on the laptop, mounted read-only at `/app/data/osm/hanoi.osm` | The file is about 30 MB and gitignored. The binary graph cache lives in a small writable volume (phase 6d). `routing.graphPath` already defaults to that relative path. |
 | Deploy transport | GitHub-hosted runner joins the tailnet with `tailscale/github-action@v4` (ephemeral node, `tag:ci`), then SSH to user `deploy` | The repository is public. GitHub's hardening guide says self-hosted runners "should almost never be used for public repositories", because a fork's pull request can run code on them. |
-| Backups | Nightly `pg_dump -Fc` on Laptop 2, copied to Laptop 1 over the tailnet, 14 days kept | A disk failure on Laptop 2 must not lose the data. |
+| Backups | Nightly `pg_dump -Fc` on the laptop, 14 days kept in `/srv/rts/backups` | Enough for staging, where the data can be recreated. A disk loss loses the dumps too. Accepted on 2026-12-02 because Laptop 1 was dropped. |
 
 Rejected options, for the record: Fly.io (no free tier, about USD 8.50 a month for 1 GB in Singapore, managed
 Postgres from USD 38), Render and Koyeb free tiers (they sleep and drop WebSockets), Neon free (the 250 ms relay poll
@@ -60,7 +61,7 @@ URL that changes on every restart.
 |---|---|
 | `deploy/staging/compose.yml` | The staging stack: `db` and `app`. The app port is bound to `127.0.0.1:8080` only, so Funnel is the one public entry. |
 | `deploy/staging/deploy.sh` | Runs on the laptop: pull `:<sha>`, run migrations, start the app, wait for `/health/ready`, roll back to the previous tag on failure, record the tag. |
-| `deploy/staging/backup.sh` | Nightly `pg_dump`, copy to Laptop 1, prune old dumps. |
+| `deploy/staging/backup.sh` | Nightly `pg_dump` into `/srv/rts/backups`, prune dumps older than 14 days. |
 | `.github/workflows/deploy-staging.yml` | After CI succeeds on a push to `main`: join the tailnet, copy the two files, run `deploy.sh`, smoke test, write the summary. `workflow_dispatch` with an `image_sha` input is the rollback button. |
 | `app/src/main/resources/config/staging.conf` | Already existed (`migrateOnStart = false`). Now documents the staging token and the forwarded-headers flag. |
 | `docs/ops/staging-setup.md` | Machine setup and day-to-day operations. |
@@ -85,7 +86,7 @@ this, because `deploy.sh` restarts the previous image against the already-migrat
 
 | Name | Where it lives | Notes |
 |---|---|---|
-| `DB_PASSWORD`, `JWT_SECRET`, `STAGING_ACCESS_TOKEN` | `/srv/rts/.env` on Laptop 2, mode 600, owner `deploy` | Never in git, the image or the workflow logs. The app refuses to start in staging without `STAGING_ACCESS_TOKEN`, or with fewer than 32 characters |
+| `DB_PASSWORD`, `JWT_SECRET`, `STAGING_ACCESS_TOKEN` | `/srv/rts/.env` on the laptop, mode 600, owner `deploy` | Never in git, the image or the workflow logs. The app refuses to start in staging without `STAGING_ACCESS_TOKEN`, or with fewer than 32 characters |
 | `APP_ENV=staging`, `APP_VERSION=<sha>` | Set by `compose.yml` | `APP_VERSION` overrides `app.version`, so logs and `/health` show the running SHA |
 | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | GitHub secrets, environment `staging` | Tailscale OAuth client with the writable `auth_keys` scope and tag `tag:ci` |
 | `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS` | GitHub secrets, environment `staging` | A key used only for deploys, and the laptop's host key, so SSH never trusts on first use |
@@ -160,10 +161,8 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
 
 ## Tasks
 
-- [ ] T1b.1 Set up both laptops, Tailscale, Funnel and the backup target by following `docs/ops/staging-setup.md`.
-  **Open:** Part 8 (Laptop 1 as the backup target) was skipped on purpose. Laptop 2 dumps both databases every night
-  at 03:30 to `/srv/rts/backups` and keeps 14 days. So the backups share a disk with staging and do not survive a
-  disk loss. Tick this task when Laptop 1 takes the dumps.
+- [x] T1b.1 Set up the staging laptop, Tailscale and Funnel by following `docs/ops/staging-setup.md`.
+  Laptop 1 was dropped on 2026-12-02, so backups stay on the laptop's disk.
 - [x] T1b.2 `migrate` entry point in the image; `deploy.sh` uses it instead of `DB_MIGRATEONSTART`.
 - [x] T1b.3 `StagingGate` plugin and the dev token route in staging, with tests.
 - [ ] T1b.4 Check Funnel's forwarding headers; client IP for rate limiting in staging. **Code done:** the
@@ -173,8 +172,12 @@ deploy-staging.yml (new): on workflow_run of CI, conclusion success, event push,
   bridge), not loopback. So `trustKnownProxiesOnly` in
   `app/src/main/kotlin/veeci/practicing/rts/platform/http/RequestGuards.kt` rejects the header and
   `HTTP_TRUSTFORWARDEDHEADERS` stays off. Staging therefore has one shared rate limit for all testers. Per-tester
-  limits need a code change (trust the Docker bridge peer on the public port), which is out of scope here.
+  limits need a code change (trust the Docker bridge peer on the public port).
   `tailscale serve` (8443 and 8444) also sends `X-Forwarded-Proto: https`.
+  Fixed on 2026-12-02: `isLocalPeer` in `RequestGuards.kt` trusts loopback and private-address peers when
+  `http.trustForwardedHeaders` is on, and staging's `compose.yml` turns it on by default. Leave the box unticked until
+  the deploy shows per-client rate limits. To confirm, use up one client's limit and check that a phone on another
+  network still gets `200` (`docs/ops/staging-setup.md`, step 6.5).
 - [x] T1b.5 `deploy/staging/compose.yml`, `deploy.sh`, `backup.sh`.
 - [x] T1b.6 Tailscale OAuth client and policy (`tag:ci`, `tag:staging`), deploy SSH key, GitHub environment `staging` with its secrets, and the repository variable `STAGING_URL`.
   Done 2026-12-01: OAuth client, `tag:ci` grant on ports 22, 8443 and 8444, deploy SSH key, environment `staging` with
@@ -268,7 +271,7 @@ Runs are on `Veeci/RouteTrackingServer`, under Actions.
 | Test | Result | Run |
 |---|---|---|
 | DEP-05 manual rollback to `9341153` | The Deploy step printed `Ready: 9341153…`. The run is red only because of the old `/ws` smoke check. A rollback runs the deploy files of the target SHA, and those predate the `--http1.1` fix (#72). | 46775482677 |
-| DEP-06 reboot of Laptop 2 | Passed. `uptime` showed 1 min and all 5 containers were `Up (healthy)`. Funnel 443 and serve 8443 and 8444 came back, `current-tag` was unchanged, and `/health/ready` was UP through Funnel. No manual step. | none |
+| DEP-06 reboot of the staging laptop | Passed. `uptime` showed 1 min and all 5 containers were `Up (healthy)`. Funnel 443 and serve 8443 and 8444 came back, `current-tag` was unchanged, and `/health/ready` was UP through Funnel. No manual step. | none |
 | DEP-02 bad migration (`93962b5`, V900 with invalid SQL) | Passed. Flyway printed "failed! Changes successfully rolled back" and the schema stayed at 23. The Deploy step went red with no `Ready:` line. 0 health checks failed during the run. | 46777801155 |
 | DEP-03 never ready (`f552256`) | Passed. The Deploy step started `f552256` over `9341153`, waited, and printed "App not ready after 180 s". It then recreated the app, printed "Rolled the app back to 9341153392059e2be0dd908c8f1f7ff424d5fd0e" and "Rolled the dashboard back to 9341153392059e2be0dd908c8f1f7ff424d5fd0e", and exited 1. The job is red, as expected. | 46778196375 |
 | TC-1b-NET-01 WebSocket through Funnel | Passed. An echo socket held for 10 minutes. It ran from a Mac, not yet from a phone on mobile data, so repeat it from a phone before you call the phone check done. | none |
@@ -287,12 +290,12 @@ Runs are on `Veeci/RouteTrackingServer`, under Actions.
 | TC-1b-DEP-03 | CD | An image whose `/health/ready` never turns UP makes `deploy.sh` restart the previous tag; workflow red | P0 |
 | TC-1b-DEP-04 | CD | Two merges in quick succession deploy one after the other; the final SHA is the later commit | P1 |
 | TC-1b-DEP-05 | Manual | `workflow_dispatch` with an older SHA rolls staging back to it | P0 |
-| TC-1b-DEP-06 | Manual | Reboot Laptop 2: app, database and Funnel come back without manual steps | P0 |
+| TC-1b-DEP-06 | Manual | Reboot the staging laptop: app, database and Funnel come back without manual steps | P0 |
 | TC-1b-SEC-01 | Manual | Repo, image layers and workflow logs contain no secret values | P0 |
 | TC-1b-SEC-02 | Manual | From outside the tailnet, only the Funnel URL answers; ports 8080 and 5432 are not reachable on the LAN | P1 |
 | TC-1b-NET-01 | Manual | A phone on mobile data opens `wss://rts-staging.<tailnet>.ts.net/ws/v1/echo` and exchanges messages for 10 minutes without a drop | P0 |
 | TC-1b-NET-02 | Manual | The app's request log shows each tester's real IP, or the staging rate limit is documented as shared | P1 |
-| TC-1b-OPS-01 | Manual | Restore last night's dump from Laptop 1 into a scratch database; row counts match | P1 |
+| TC-1b-OPS-01 | Manual | Restore last night's dump from the laptop's own `/srv/rts/backups` into a scratch database; row counts match | P1 |
 
 ## Test implementation notes
 

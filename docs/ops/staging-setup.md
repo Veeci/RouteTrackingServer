@@ -1,34 +1,33 @@
 # Staging on a home laptop: setup guide
 
-This guide builds the staging environment from [phase 1.5](../plan/phase-01b-staging.md) on two old laptops, at
+This guide builds the staging environment from [phase 1.5](../plan/phase-01b-staging.md) on one old laptop, at
 no cost. Follow the parts in order. Each step ends with a check, and you should not move on until it passes.
 
 | Machine | Hostname | Role |
 |---|---|---|
-| Laptop 2 (i5-4210H, 16 GB) | `rts-staging` | Runs the app, Postgres, the admin dashboard and its Keycloak, serves the public URL |
-| Laptop 1 (16 GB) | `rts-backup` | Keeps nightly database dumps |
+| Staging laptop (i5-4210H, 16 GB) | `rts-staging` | Runs the app, Postgres, the admin dashboard and its Keycloak, serves the public URL |
 | Your Mac | | Admin access over Tailscale, deploy key generation |
 
 The end result is `https://rts-staging.<tailnet>.ts.net`, deployed on every merge to `main`.
 
-You need: a USB stick of 1 GB or more, an Ethernet cable for Laptop 2 if you can, a free Tailscale account (sign in
+You need: a USB stick of 1 GB or more, an Ethernet cable for the laptop if you can, a free Tailscale account (sign in
 with GitHub), and admin rights on the GitHub repository.
 
 ---
 
-## Part 1. Prepare both laptops
+## Part 1. Prepare the laptop
 
-Do steps 1.1 to 1.6 on both laptops. Use hostname `rts-staging` on Laptop 2 and `rts-backup` on Laptop 1.
+Do steps 1.1 to 1.6 on the staging laptop. Use hostname `rts-staging`.
 
 ### 1.1 Check the hardware
 
-Boot any Linux live USB, or the existing OS, and check that each disk is an SSD.
+Boot any Linux live USB, or the existing OS, and check that the disk is an SSD.
 
 ```bash
 lsblk -o NAME,SIZE,ROTA,MODEL
 ```
 
-`ROTA=0` means SSD. If Laptop 2 still has a spinning disk (`ROTA=1`), replace it before you continue: Postgres and
+`ROTA=0` means SSD. If the laptop still has a spinning disk (`ROTA=1`), replace it before you continue: Postgres and
 the graph load are slow on a hard disk.
 
 ### 1.2 BIOS settings
@@ -46,7 +45,7 @@ Many laptops have no power-loss option. The battery then acts as a small UPS, wh
 1. Download the Debian 13 "netinst" amd64 image from <https://www.debian.org/distrib/> and write it to the USB
    stick, for example with balenaEtcher or `dd`.
 2. Boot from the stick and choose "Install" (the text installer is fine).
-3. Hostname: `rts-staging` on Laptop 2, `rts-backup` on Laptop 1. Domain: leave empty.
+3. Hostname: `rts-staging`. Domain: leave empty.
 4. Leave the root password empty. The installer then gives your user `sudo`.
 5. Partitioning: "Guided, use entire disk", all files in one partition.
 6. Software selection: untick every desktop environment. Tick only "SSH server" and "standard system utilities".
@@ -69,8 +68,8 @@ answers. Keep the closed laptop on a hard surface with its vents clear, because 
 
 ### 1.5 Network and updates
 
-1. Plug Laptop 2 into the router with Ethernet if you can. Wi-Fi works, but it drops more often.
-2. In the router's admin page, reserve a fixed DHCP address for each laptop. Tailscale makes this optional, but it
+1. Plug the laptop into the router with Ethernet if you can. Wi-Fi works, but it drops more often.
+2. In the router's admin page, reserve a fixed DHCP address for the laptop. Tailscale makes this optional, but it
    helps when Tailscale itself is down.
 3. Install security updates automatically:
 
@@ -92,7 +91,7 @@ Do not run `tailscale up` yet. Part 2 sets up tags first.
 
 ## Part 2. Set up the tailnet
 
-Do this part in the Tailscale admin console (<https://login.tailscale.com/admin>) and on the laptops.
+Do this part in the Tailscale admin console (<https://login.tailscale.com/admin>) and on the laptop.
 
 ### 2.1 Install Tailscale on your Mac
 
@@ -117,7 +116,6 @@ that give each machine only what it needs. Merge these sections into the policy 
 {
   "tagOwners": {
     "tag:staging": ["autogroup:admin"],
-    "tag:backup":  ["autogroup:admin"],
     "tag:ci":      ["autogroup:admin"],
   },
 
@@ -127,8 +125,6 @@ that give each machine only what it needs. Merge these sections into the policy 
     // GitHub Actions deploy jobs reach SSH on the staging laptop, the dashboard's port 8443 and Keycloak's port 8444
     // (phase 12g) for the smoke tests.
     {"src": ["tag:ci"], "dst": ["tag:staging"], "ip": ["22", "8443", "8444"]},
-    // The staging laptop copies backups to the backup laptop over SSH.
-    {"src": ["tag:staging"], "dst": ["tag:backup"], "ip": ["22"]},
   ],
 
   "nodeAttrs": [
@@ -141,22 +137,16 @@ that give each machine only what it needs. Merge these sections into the policy 
 If your policy has an `"acls"` section with an allow-all rule (`"src": ["*"], "dst": ["*:*"]`), remove that rule.
 Otherwise the CI node could reach every device in your tailnet.
 
-### 2.4 Join the laptops with tags
+### 2.4 Join the laptop with a tag
 
-On Laptop 2:
+On the staging laptop:
 
 ```bash
 sudo tailscale up --advertise-tags=tag:staging
 ```
 
-On Laptop 1:
-
-```bash
-sudo tailscale up --advertise-tags=tag:backup
-```
-
-Each command prints a login URL. Open it on your Mac and approve. Tagged devices are owned by the tailnet, not by
-your user, and their keys do not expire, so the laptops do not drop off the tailnet after six months.
+The command prints a login URL. Open it on your Mac and approve. A tagged device is owned by the tailnet, not by
+your user, and its key does not expire, so the laptop does not drop off the tailnet after six months.
 
 Check, from your Mac:
 
@@ -164,25 +154,17 @@ Check, from your Mac:
 ssh <your-user>@rts-staging
 ```
 
-```bash
-ssh <your-user>@rts-backup
-```
-
-Both connect by MagicDNS name. From now on you can administer both laptops from the Mac, from anywhere.
+It connects by MagicDNS name. From now on you can administer the laptop from the Mac, from anywhere.
 
 ### 2.5 Lock down SSH
 
-On your Mac, copy your public key to each laptop, then turn off password logins:
+On your Mac, copy your public key to the laptop, then turn off password logins:
 
 ```bash
 ssh-copy-id <your-user>@rts-staging
 ```
 
-```bash
-ssh-copy-id <your-user>@rts-backup
-```
-
-Then, on each laptop:
+Then, on the laptop:
 
 ```bash
 echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-no-passwords.conf
@@ -193,9 +175,9 @@ Check: `ssh <your-user>@rts-staging` still connects without a password.
 
 ---
 
-## Part 3. Set up Laptop 2 (`rts-staging`)
+## Part 3. Set up the staging laptop (`rts-staging`)
 
-Run every command in this part on Laptop 2 unless the step says otherwise.
+Run every command in this part on the laptop unless the step says otherwise.
 
 ### 3.1 Install Docker from Docker's apt repository
 
@@ -338,7 +320,7 @@ On your **Mac**, create a key used only by GitHub Actions:
 ssh-keygen -t ed25519 -N "" -C "rts-staging-deploy" -f ~/.ssh/rts-staging-deploy
 ```
 
-Install the public half for the `deploy` user on Laptop 2:
+Install the public half for the `deploy` user on the laptop:
 
 ```bash
 ssh <your-user>@rts-staging "sudo -u deploy bash -c 'install -d -m 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'" < ~/.ssh/rts-staging-deploy.pub
@@ -364,7 +346,7 @@ These files are in the repository. Nothing to type in. Each deploy copies the fi
 | [`deploy/staging/compose.yml`](../../deploy/staging/compose.yml) | The stack: `db` (Postgres 16, no published port), `app` (the image `:<sha>`, public port `127.0.0.1:8080`, admin port `127.0.0.1:8081`, 2 GB limit, the road graph mounted read-only) `admin-web` (the dashboard's nginx, `:<sha>` from the same commit, `127.0.0.1:8090`), and `keycloak` with its own `keycloak-db` (phase 12g, pinned to 26.8.1, `127.0.0.1:8180`, started only once `.env` sets `KEYCLOAK_URL`). One instance and no Redis: `REDIS_URL` is empty |
 | [`deploy/staging/deploy.sh`](../../deploy/staging/deploy.sh) | `bash /srv/rts/deploy.sh <full-sha>`: pull both images, start Keycloak if `.env` sets `KEYCLOAK_URL` and wait for it, run `/app/bin/migrate`, start the app, wait up to 180 s for `/health/ready`, start `admin-web` and smoke-test it. If either fails, start the previous tags of both again |
 | [`deploy/staging/smoke-admin-web.sh`](../../deploy/staging/smoke-admin-web.sh) | `bash smoke-admin-web.sh <base-url> [sha]`: the dashboard's files, headers, the worker's MIME type, and a 401 from the admin port through the proxy. `deploy.sh`, the deploy job and CI run it |
-| [`deploy/staging/backup.sh`](../../deploy/staging/backup.sh) | Nightly `pg_dump` of the app's database, and of Keycloak's when it runs, copy to `rts-backup`, keep 14 days on both laptops |
+| [`deploy/staging/backup.sh`](../../deploy/staging/backup.sh) | Nightly `pg_dump` of the app's database, and of Keycloak's when it runs, kept 14 days in `/srv/rts/backups` on the laptop |
 | [`deploy/keycloak/staging/rts-realm.json`](../../deploy/keycloak/staging/rts-realm.json) | The staging realm `rts`: the roles, the dashboard's client and the token lifetimes of the development realm, with no users. Its redirect URLs read `ADMIN_WEB_URL` from `.env`. Each deploy copies it to `/srv/rts/keycloak/`. CI's `check-realms.sh` keeps it in step with the development realm |
 | [`.github/workflows/deploy-staging.yml`](../../.github/workflows/deploy-staging.yml) | After CI succeeds on a push to `main`: join the tailnet, copy the files, run `deploy.sh`, smoke-test the dashboard through `tailscale serve` (and in a browser once `STAGING_ACCESS_TOKEN` is set), then a smoke test through Funnel from a second runner and a job summary. `workflow_dispatch` with `image_sha` redeploys any earlier image |
 | [`deploy/admin-web/`](../../deploy/admin-web/) | The dashboard's `Dockerfile` and `nginx.conf`. CI builds `ghcr.io/veeci/route-tracking-admin-web:<sha>` next to the server image |
@@ -523,9 +505,11 @@ Check: the answer holds a `token`. Without the header, or with a wrong token, th
 ### 6.5 Check Funnel's forwarding headers (T1b.4)
 
 The app has a flag, `HTTP_TRUSTFORWARDEDHEADERS`, that makes the rate limit count each client by the address in
-`X-Forwarded-For`. It is off. Before you turn it on, see what Funnel actually sends.
+`X-Forwarded-For`. `deploy/staging/compose.yml` defaults it to `true`. The app then trusts the header from a loopback
+or private-address peer, such as the Docker bridge gateway `172.18.0.1`, which is where Funnel's connection arrives
+inside the container. Items 1 to 3 show what Funnel sends. The check after a deploy follows them.
 
-1. On Laptop 2, stop the app for a minute and listen on its port with netcat:
+1. On the staging laptop, stop the app for a minute and listen on its port with netcat:
 
    ```bash
    sudo -u deploy IMAGE_TAG=$(cat /srv/rts/current-tag) docker compose -p rts-staging -f /srv/rts/compose.yml stop app
@@ -558,14 +542,23 @@ The app has a flag, `HTTP_TRUSTFORWARDEDHEADERS`, that makes the rate limit coun
    sudo -u deploy IMAGE_TAG=$(cat /srv/rts/current-tag) docker compose -p rts-staging -f /srv/rts/compose.yml up -d app
    ```
 
-If `X-Forwarded-For` holds the phone's public address, add `HTTP_TRUSTFORWARDEDHEADERS=true` to `/srv/rts/.env` and
-restart the app. Then check the result with the rate limit: the app trusts the headers only from a loopback peer,
-and inside the container Funnel's connection may arrive from the Docker bridge gateway (such as `172.18.0.1`)
-instead. If it does, the app still counts all testers as one client, and the trusted peers need a small code change
-(phase plan, As built). Record what you saw in the phase plan.
+If `X-Forwarded-For` holds the phone's public address, the default is right. After a deploy, check that each
+client gets its own rate limit:
 
-If Funnel sends no usable header, keep the flag off and raise `HTTP_RATELIMITPERMINUTE` for staging in `.env`,
-with a note in the phase plan.
+1. From your Mac on Wi-Fi, use up the limit of 300 requests a minute. The last lines must print `429`:
+
+   ```bash
+   for i in $(seq 1 310); do curl -s -o /dev/null -w '%{http_code}\n' https://rts-staging.<tailnet>.ts.net/health/live; done | sort | uniq -c
+   ```
+
+2. Within the same minute, open `https://rts-staging.<tailnet>.ts.net/health/live` on a phone on mobile data. It must
+   answer `200`, because the phone has a limit of its own. A `429` on the phone means every client still shares one.
+
+The request log does not record the client address, so the rate limit is the check. If the phone gets `429`, Funnel
+sent no usable header, or the flag is off. Run
+`sudo grep HTTP_TRUSTFORWARDEDHEADERS /srv/rts/.env` to see whether `.env` overrides the default. If Funnel sends no
+usable header, set `HTTP_TRUSTFORWARDEDHEADERS=false`, raise `HTTP_RATELIMITPERMINUTE` for staging in `.env`, and note
+it in the phase plan. Record what you saw in the phase plan.
 
 ### 6.6 Open the admin dashboard (phase 12f)
 
@@ -580,7 +573,7 @@ with a note in the phase plan.
 3. Check TC-12-HOST-01 from the phone on mobile data, with Tailscale off: port 8443 does not answer, and
    `https://rts-staging.<tailnet>.ts.net/api/v1/admin/overview` answers 404.
 4. Check that each operator gets their own rate limit. The app's admin port trusts the address nginx sends, and nginx
-   takes it from the `X-Forwarded-For` that `tailscale serve` writes. On Laptop 2, run
+   takes it from the `X-Forwarded-For` that `tailscale serve` writes. On the staging laptop, run
    `sudo docker logs --tail 5 rts-staging-admin-web-1` after a page load from the Mac. The first field of each line
    must be the Mac's tailnet address (`100.x.y.z`), not a `172.x` Docker address. If it is a `172.x` address,
    `tailscale serve` sent no usable header. All operators then share one limit of 300 requests a minute, which is
@@ -596,7 +589,7 @@ starts Keycloak on the laptop and builds the dashboard with the real login. Keyc
 only, on port 8444, like the dashboard on 8443. Do the steps in this order. Keycloak must run before a dashboard that
 sends operators to it is deployed.
 
-1. Add four lines to the secrets file on Laptop 2. Use your tailnet name, with no trailing slash:
+1. Add four lines to the secrets file on the staging laptop. Use your tailnet name, with no trailing slash:
 
    ```bash
    sudo -u deploy bash -c 'cat >> /srv/rts/.env' <<EOF
@@ -684,68 +677,37 @@ or temporarily let CI push branch images.
 | DEP-02 bad migration | Add a migration with invalid SQL | Deploy job red, `current-tag` unchanged, staging still answers |
 | DEP-03 never ready | Make `/health/ready` return DOWN | `deploy.sh` restarts the previous tag, job red |
 | DEP-05 manual rollback | `workflow_dispatch` with an older good SHA | Staging runs that SHA |
-| DEP-06 reboot | `sudo reboot` on Laptop 2 | App, database and Funnel return without help |
+| DEP-06 reboot | `sudo reboot` on the staging laptop | App, database and Funnel return without help |
 
 Record the run links in the pull request.
 
 ---
 
-## Part 8. Set up Laptop 1 (`rts-backup`) and nightly backups
+## Part 8. Nightly backups
 
-### 8.1 Backup user on Laptop 1
+`backup.sh` writes dumps to `/srv/rts/backups` on the staging laptop and keeps 14 days. The dumps share the laptop's
+disk, so a disk failure loses both the data and the dumps. Copy the dumps elsewhere if staging data ever matters.
 
-On Laptop 1:
+### 8.1 Schedule the backup
 
-```bash
-sudo adduser --disabled-password --gecos "" backup
-sudo mkdir -p /srv/rts-backups
-sudo chown backup:backup /srv/rts-backups
-```
-
-### 8.2 Key from Laptop 2 to Laptop 1
-
-On Laptop 2, as `deploy`:
-
-```bash
-sudo -u deploy ssh-keygen -t ed25519 -N "" -C "rts-backup-push" -f /home/deploy/.ssh/id_ed25519
-sudo cat /home/deploy/.ssh/id_ed25519.pub
-```
-
-Copy the printed line. On Laptop 1:
-
-```bash
-sudo -u backup bash -c 'install -d -m 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
-```
-
-Paste the line, press Enter, then Ctrl-D.
-
-Back on Laptop 2, accept the host key once:
-
-```bash
-sudo -u deploy ssh backup@rts-backup true
-```
-
-Answer `yes`.
-
-### 8.3 Schedule the backup
-
-On Laptop 2:
+On the staging laptop:
 
 ```bash
 sudo -u deploy bash /srv/rts/backup.sh
 ```
 
-Check: it prints `backup ok`, and `ls /srv/rts-backups` on Laptop 1 shows today's dump. Once Keycloak runs (step
-6.7), it prints a second line for `keycloak-<date>.dump`. Then schedule it:
+Check: it prints `backup ok`, and `ls /srv/rts/backups` shows today's dump. Once Keycloak runs (step
+6.7), it prints a second line for `keycloak-<date>.dump`. Then schedule it for 03:30 in the `deploy` user's cron:
 
 ```bash
 echo '30 3 * * * /bin/bash /srv/rts/backup.sh >> /srv/rts/backup.log 2>&1' | sudo crontab -u deploy -
 sudo crontab -u deploy -l
 ```
 
-### 8.4 Restore drill (TC-1b-OPS-01)
+### 8.2 Restore drill (TC-1b-OPS-01)
 
-Run this once now and again whenever the schema changes a lot. On Laptop 2:
+Run this once now and again whenever the schema changes a lot. On the staging laptop, restore from `/srv/rts/backups`
+into a scratch database:
 
 ```bash
 sudo docker exec rts-staging-db-1 createdb -U rts rts_restore
@@ -773,7 +735,7 @@ not imported again, because the realm exists in the restored database.
 
 ## Day-to-day operations
 
-All commands run on Laptop 2. Reach it with `ssh <your-user>@rts-staging` from anywhere.
+All commands run on the staging laptop. Reach it with `ssh <your-user>@rts-staging` from anywhere.
 
 | Task | Command |
 |---|---|
