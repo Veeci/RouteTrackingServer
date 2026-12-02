@@ -122,9 +122,9 @@ that give each machine only what it needs. Merge these sections into the policy 
   "grants": [
     // You and your own devices reach everything (SSH, metrics, psql through SSH).
     {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
-    // GitHub Actions deploy jobs reach SSH on the staging laptop, the dashboard's port 8443 and Keycloak's port 8444
-    // (phase 12g) for the smoke tests.
-    {"src": ["tag:ci"], "dst": ["tag:staging"], "ip": ["22", "8443", "8444"]},
+    // GitHub Actions deploy jobs reach SSH on the staging laptop, the dashboard's port 8443 and Keycloak's ports 8444
+    // (phase 12g) and 10000 (step 6.9) for the smoke tests.
+    {"src": ["tag:ci"], "dst": ["tag:staging"], "ip": ["22", "8443", "8444", "10000"]},
   ],
 
   "nodeAttrs": [
@@ -310,7 +310,8 @@ off with `sudo tailscale funnel --https=8443 off`: the dashboard must never be p
 
 Until the first deploy starts the `admin-web` container, `https://rts-staging.<tailnet>.ts.net:8443` answers 502.
 
-Keycloak, the staff login of the dashboard, gets a third entry on port 8444 later, in step 6.7.
+Keycloak, the staff login of the dashboard, gets a third entry on port 8444 later, in step 6.7. Step 6.9 adds a
+fourth, Funnel on port 10000, which publishes only Keycloak's login paths for phones.
 
 ### 3.6 Create the deploy key
 
@@ -703,6 +704,85 @@ the admin console, **Users** lists the new account, and its **Role mapping** sho
 
 Existing staff accounts also get `rts-guest`, through the default roles. Their staff role wins, so nothing changes
 for them.
+
+### 6.9 Open the login to phones without Tailscale
+
+Until now Keycloak answers on the tailnet only, so a phone must run Tailscale to log in. This step publishes the
+login of the realm `rts` through Funnel on port 10000, one of the three ports Funnel allows (443 is the app's, 8443
+the dashboard's). Only `/realms/rts` and `/resources` go public. The admin console and the `master` realm stay on port
+8444, tailnet only. The commands were checked against Tailscale 1.104 and Keycloak 26.8.1.
+
+The issuer becomes `https://rts-staging.<tailnet>.ts.net:10000/realms/rts`. Four things read it and must move in one
+deploy: Keycloak's `KC_HOSTNAME`, the server's `OIDC_ISSUER` (both from `KEYCLOAK_URL`), and the dashboard image
+(`STAGING_OIDC_ISSUER`, read at build time). Steps 1 to 5 change nothing that users see. Step 6 switches all of
+it in one deploy, so the staff login is broken only for the minutes between Keycloak's restart and the new dashboard.
+Everyone logged in before must log in again: tokens and refresh tokens with the old issuer are refused. See
+[What the public login exposes](../../deploy/keycloak/README.md#what-the-public-login-exposes) for the risks.
+
+1. Merge the commit that adds `KEYCLOAK_ADMIN_URL` to `compose.yml`. Its deploy restarts Keycloak once and changes
+   nothing else, because an unset `KEYCLOAK_ADMIN_URL` equals `KEYCLOAK_URL`.
+
+2. Let the CI runner reach port 10000 in the tailnet. Inside the tailnet, MagicDNS sends the name to the laptop's
+   private address, so the access policy applies. In **Access controls** (step 2.3), change the `tag:ci` grant to
+   `"ip": ["22", "8443", "8444", "10000"]` and save. The deploy job's Keycloak check and the browser smoke test log
+   in through 10000.
+
+3. In the admin console (`https://rts-staging.<tailnet>.ts.net:8444/admin`), with your master-realm admin:
+   - Realm **rts**, **Realm settings**, tab **Security defenses**, tab **Brute force detection**. Check that
+     **Brute Force Mode** is **Lockout temporarily**. If it reads **Disabled**, pick **Lockout temporarily**, keep
+     the defaults, and press **Save**.
+   - Realm **Keycloak master**, **Realm settings**, tab **General**. Set **Frontend URL** to
+     `https://rts-staging.<tailnet>.ts.net:8444` and press **Save**. Today this is the address Keycloak uses
+     anyway, so nothing changes yet. After step 6 it keeps the console's own login on 8444. Without it, the login
+     form would post to port 10000, where Funnel answers 404 for the `master` realm.
+
+4. On the laptop, add the two Funnel handlers and check them:
+
+   ```bash
+   sudo tailscale funnel --bg --https=10000 --set-path=/realms/rts http://127.0.0.1:8180/realms/rts
+   sudo tailscale funnel --bg --https=10000 --set-path=/resources http://127.0.0.1:8180/resources
+   tailscale funnel status
+   ```
+
+   Tailscale strips the mount path and appends the rest to the target's path, so `/realms/rts/x` reaches Keycloak as
+   `/realms/rts/x`. Check: the status lists port 10000 with exactly the two paths, and the other entries are as
+   before (443 Funnel, 8443 and 8444 tailnet only). From a phone on mobile data with Tailscale off, open
+   `https://rts-staging.<tailnet>.ts.net:10000/realms/rts/.well-known/openid-configuration`: it shows JSON (its
+   issuer still names 8444 until step 6). `https://rts-staging.<tailnet>.ts.net:10000/admin/` answers 404 (not
+   found). Public DNS already has the name, so this works at once.
+
+5. On the laptop, point the secrets file at the new addresses. The first command replaces `KEYCLOAK_URL`, the second
+   adds `KEYCLOAK_ADMIN_URL`:
+
+   ```bash
+   sudo -u deploy sed -i 's#^KEYCLOAK_URL=.*#KEYCLOAK_URL=https://rts-staging.<tailnet>.ts.net:10000#' /srv/rts/.env
+   echo 'KEYCLOAK_ADMIN_URL=https://rts-staging.<tailnet>.ts.net:8444' | sudo -u deploy tee -a /srv/rts/.env > /dev/null
+   sudo grep -E '^KEYCLOAK_(ADMIN_)?URL=' /srv/rts/.env
+   ```
+
+   Check: the grep prints the two lines with 10000 and 8444. `deploy.sh` reads the file only when it deploys, so
+   nothing changes yet.
+
+6. Change the repository variable `STAGING_OIDC_ISSUER` to `https://rts-staging.<tailnet>.ts.net:10000/realms/rts`,
+   then open the last **CI** run on `main` and press **Re-run all jobs**. CI builds the dashboard for the new issuer,
+   and **Deploy staging** restarts Keycloak with the new hostname, the app with the new `OIDC_ISSUER`, and the new
+   dashboard.
+
+   Check: the deploy job's **Keycloak from the tailnet** and the smoke job's **Keycloak through Funnel** are green.
+   The second runs outside the tailnet. It fails if `/admin`, `/admin/master/console/` or the `master` realm's
+   discovery document answers through Funnel.
+
+7. Check it by hand:
+   - On the phone, on mobile data with Tailscale off, open the login URL of step 6.8 with port 10000 instead of 8444.
+     Keycloak's login page shows, with the **Register** link.
+   - On the Mac, open the dashboard on 8443 and log in. The browser goes to port 10000 and comes back.
+   - Open `https://rts-staging.<tailnet>.ts.net:8444/admin` and log in. The address stays on 8444.
+
+To go back, set `KEYCLOAK_URL` to the 8444 address, delete the `KEYCLOAK_ADMIN_URL` line, set the variable back, and
+re-run CI on `main`. Then close the public entry with the commands of step 4, each with `off` in place of its
+target, for example `sudo tailscale funnel --https=10000 --set-path=/realms/rts off`. If the deploy of
+step 6 fails its smoke test, `deploy.sh` rolls the app and the dashboard back but leaves Keycloak on the new
+hostname, so the staff login stays broken until you either fix the cause and re-run, or go back as above.
 
 ---
 

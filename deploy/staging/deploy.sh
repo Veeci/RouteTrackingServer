@@ -71,6 +71,10 @@ if [ -n "${KEYCLOAK_URL:-}" ]; then
     echo "KEYCLOAK_URL must be a scheme and host with an optional port, without a path or a trailing slash: ${KEYCLOAK_URL}" >&2
     exit 1
   fi
+  if [ -n "${KEYCLOAK_ADMIN_URL:-}" ] && [[ ! "${KEYCLOAK_ADMIN_URL}" =~ ^https?://[^/]+$ ]]; then
+    echo "KEYCLOAK_ADMIN_URL must be a scheme and host with an optional port, like KEYCLOAK_URL: ${KEYCLOAK_ADMIN_URL}" >&2
+    exit 1
+  fi
   OIDC_ISSUER="${KEYCLOAK_URL}/realms/rts"
   compose pull keycloak
   compose up -d --wait --wait-timeout 300 keycloak-db keycloak

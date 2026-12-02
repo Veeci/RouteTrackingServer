@@ -2,7 +2,7 @@
 
 Every business rule the server applies today, where it came from, and the questions nobody has answered
 yet. Written on 2026-11-12, with `main` at `d0c2b15` (phases 0 to 3 merged). Brought up to date on 2026-12-02,
-with every phase built except production (10d) and the capacity report.
+with every phase built except production (10d), which is deferred (row 110).
 
 The Source column says who decided:
 
@@ -25,10 +25,11 @@ Around that core the server also plans road routes, raises arriving, stale and l
 commands to the SDK, keeps history and exports, reports SDK health, runs on several instances, and serves an
 admin dashboard. Staging runs on one home laptop.
 
-Not built yet: production (phase 10d) and the capacity report.
+Not built yet: production (phase 10d). It has been deferred since 2026-12-02, and the staging laptop is the only environment
+(row 110).
 
-Not in any plan: payments and pricing, automatic driver matching, ratings, push notifications while the app
-is closed, and sign-up and login for guests and drivers.
+Not in any plan: payments and pricing, automatic driver matching, ratings and push notifications while the app
+is closed.
 
 ## Trips
 
@@ -209,6 +210,8 @@ is closed, and sign-up and login for guests and drivers.
 |---|---|---|---|
 | 108 | Where staging runs | On one home laptop behind Tailscale Funnel, at no cost. A merge to `main` deploys it, and a failed smoke test rolls it back | Plan |
 | 109 | Staging backups | A nightly dump of both databases, kept 14 days on the same laptop. A disk failure loses staging and its dumps together. Accepted on 2026-12-02, when the second laptop was dropped, because staging data can be made again | Decided 2026-12-02 |
+| 110 | Production | Deferred on 2026-12-02. The staging laptop is the only environment, for a personal app with few users and no paid hosting. Its limits: it answers only while the laptop is on and online, its backups share its disk (row 109), and a merge to `main` deploys with no approval step. When that is not enough, the free option is Oracle Cloud Always Free, a small ARM VM that runs the same `deploy/staging` files once CI also builds `linux/arm64` images (today it builds `amd64` only). `docs/ops/capacity.md` has the sizing | Decided 2026-12-02 |
+| 111 | Who reaches the staging login | Anyone on the internet, so that phones log in without Tailscale. Funnel publishes Keycloak's `rts` realm and its page files on port 10000, and nothing else. The admin console and the `master` realm stay in our Tailscale network on port 8444. Replaces the tailnet-only part of row 107 | Decided 2026-12-02 |
 
 ## Open questions, most important first
 

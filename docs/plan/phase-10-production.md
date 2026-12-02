@@ -99,7 +99,7 @@ Secrets: platform secret store → env vars (`DB_PASSWORD`, `JWT_SECRET`, `REDIS
 - [x] T10.2 Redis adapters: live bus, presence, progress state, device command routing; config switch.
 - [x] T10.3 Contract tests for each port run against the Redis adapter too.
 - [x] T10.4 Multi-instance E2E harness: two app instances + Postgres + Redis in Testcontainers (or compose).
-- [ ] T10.5 `prod` environment: app, managed Postgres with backups, secrets, promotion job with approval, rolling strategy.
+- [ ] T10.5 `prod` environment: app, managed Postgres with backups, secrets, promotion job with approval, rolling strategy. Deferred on 2026-12-02, not done: the staging laptop is the only environment for a personal app with few users and no paid hosting (decisions row 110).
 - [x] T10.6 Dashboards, alerts, runbook; retention job.
 - [x] T10.7 Capacity test and report (`docs/ops/capacity.md`). The staging laptop held 1 000 drivers and 2 dashboards from inside the tailnet with no stop rule broken. Funnel caps one client at about 20 connections.
 

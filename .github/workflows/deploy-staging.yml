@@ -92,9 +92,10 @@ jobs:
           OIDC_ISSUER: ${{ vars.STAGING_OIDC_ISSUER }}
         run: bash deploy/staging/smoke-admin-web.sh ${OIDC_ISSUER:+--issuer "$OIDC_ISSUER"} "$ADMIN_URL"
 
-      # Keycloak through its own `tailscale serve` port (8444, 12g), from a tailnet device as browsers reach it. The
-      # discovery document must name the same issuer, or the server rejects every token (`iss` mismatch).
-      - name: Keycloak through tailscale serve
+      # Keycloak at its issuer, from a tailnet device as the dashboard's browsers reach it: port 10000 once the login is
+      # public (staging guide, step 6.9), 8444 before. The discovery document must name the same issuer, or the server
+      # rejects every token (`iss` mismatch).
+      - name: Keycloak from the tailnet
         if: vars.STAGING_OIDC_ISSUER != ''
         env:
           OIDC_ISSUER: ${{ vars.STAGING_OIDC_ISSUER }}
@@ -197,6 +198,33 @@ jobs:
           echo "::add-mask::$token"
           "$sim" driver --token "$token" --url "${STAGING_URL/#https:/wss:}/ws/v1/driver" \
             --gpx routes/straight_2km.gpx --speedup 10 --device staging-smoke
+
+      # Step 6.9: Funnel publishes Keycloak's realm `rts` on port 10000 for phones, and nothing else. From this runner,
+      # outside the tailnet, the login must answer and the admin console and the master realm must not. Skipped while
+      # the issuer is still the tailnet-only port 8444, which this runner cannot reach at all. --path-as-is sends the
+      # dot segments as written, so a proxy that matched paths before cleaning them would show here.
+      - name: Keycloak through Funnel
+        if: vars.STAGING_OIDC_ISSUER != '' && !contains(vars.STAGING_OIDC_ISSUER, ':8444/')
+        env:
+          OIDC_ISSUER: ${{ vars.STAGING_OIDC_ISSUER }}
+        run: |
+          got="$(curl -fsS --retry 3 --retry-all-errors --max-time 10 "$OIDC_ISSUER/.well-known/openid-configuration" | jq -r .issuer)"
+          if [ "$got" != "$OIDC_ISSUER" ]; then
+            echo "::error::Keycloak through Funnel names the issuer '$got', expected '$OIDC_ISSUER'"
+            exit 1
+          fi
+          origin="${OIDC_ISSUER%/realms/*}"
+          failed=0
+          for p in /admin/ /admin/master/console/ /realms/master/.well-known/openid-configuration \
+            /realms/rts/../master/.well-known/openid-configuration "/realms/rts/..;/master/.well-known/openid-configuration"; do
+            code="$(curl -s --path-as-is -o /dev/null -w '%{http_code}' --max-time 10 "$origin$p" || true)"
+            echo "$p -> $code"
+            if [ "$code" = 200 ] || [ "${code:0:1}" = 3 ]; then
+              echo "::error::$origin$p answers $code through Funnel. Only /realms/rts and /resources may be public"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
       - name: Summary
         if: always()

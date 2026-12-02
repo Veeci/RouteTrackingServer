@@ -47,13 +47,45 @@ Step 6.7 of [the staging guide](../../docs/ops/staging-setup.md) turns it on. Co
   accounts are created in the admin console.
 - `check-realms.sh` fails when the two files differ in anything but the users and those URLs. CI runs it, so change
   both files together.
-- Keycloak runs with `start --import-realm`, on HTTP behind `tailscale serve`, which serves HTTPS on port 8444 to
-  the tailnet only. `KC_HOSTNAME` is that URL. The server reaches the JWKS at `http://keycloak:8080` instead
-  (`OIDC_JWKS`).
+- Keycloak runs with `start --import-realm`, on plain HTTP on the laptop's loopback port 8180. Tailscale serves it
+  over HTTPS at two addresses (step 6.9 of the staging guide):
+
+  | Address | Who reaches it | Paths |
+  |---|---|---|
+  | `https://rts-staging.<tailnet>.ts.net:10000` (Funnel) | Anyone on the internet | `/realms/rts` and `/resources` only |
+  | `https://rts-staging.<tailnet>.ts.net:8444` (`tailscale serve`) | Tailnet devices only | Everything: the admin console, the `master` realm, `rts` |
+
+  `KC_HOSTNAME` (`KEYCLOAK_URL`) is the 10000 address, so the issuer is
+  `https://rts-staging.<tailnet>.ts.net:10000/realms/rts`. `KC_HOSTNAME_ADMIN` (`KEYCLOAK_ADMIN_URL`) is the 8444
+  address, where the admin console loads its files and calls the admin API. The `master` realm's **Frontend URL** is
+  also the 8444 address, so the console's own login stays on the tailnet. The server reaches the JWKS at
+  `http://keycloak:8080` instead (`OIDC_JWKS`).
 - The import only creates a missing realm. Once the realm exists, its database is the source of truth: a change to
   `staging/rts-realm.json` does not reach a running staging realm. Make the same change in the admin console, or
   apply it with the admin API. `backup.sh` dumps that database every night. Step 6.8 of the staging guide applies the
   driver and guest login this way.
+
+### What the public login exposes
+
+Since step 6.9 (decisions row 111), the login and the sign-up page of the realm `rts` are on the internet. That is the
+point: a phone logs in without Tailscale. What this opens, and what holds it:
+
+- Anyone can register a guest account. Staging has no mail server, so the email address is not checked, and a script
+  could create many accounts. A guest account reaches only what a guest may do in the API. If sign-ups get abused,
+  turn off **User registration** in **Realm settings**, **Login**.
+- Anyone can try passwords. Brute-force detection is on in the realm (`bruteForceProtected` in both realm files, and
+  checked in the running realm in step 6.9). With Keycloak 26.8's defaults (strategy `MULTIPLE`), 30 failed logins
+  lock the account for a minute, every further 30 add a minute, up to 15 minutes, and the count resets after 12
+  hours. The lock is per account, so it also slows a real user while someone attacks their account.
+- The token, certs, discovery and account endpoints of `rts` are public, as at any identity provider. Tokens are still
+  short-lived (5 minutes) and the API checks issuer, signature and audience.
+- Not exposed: `/admin`, the `master` realm and every other path. Tailscale answers 404 for any path outside the two
+  handlers, and it matches after cleaning the path, so `/realms/rts/../master` does not reach Keycloak either. The CI
+  smoke job, which runs outside the tailnet, checks this after every deploy (**Keycloak through Funnel**).
+- Port 10000 is unusual. Mobile data allows it. A strict office or hotel Wi-Fi may block it, and the login then fails
+  on that network only.
+- The laptop serves the internet directly. A Keycloak security release needs a version bump in `compose.yml`, so
+  watch Keycloak's releases.
 
 ## Create a driver
 
@@ -85,7 +117,7 @@ must do:
   `manifestPlaceholders["appAuthRedirectScheme"] = "veeci.practicing.rts"`. If the app needs another scheme, change
   `redirectUris` and `post.logout.redirect.uris` of `rts-mobile` in both realm files, and in the running realms.
 - Discover the endpoints from `<issuer>/.well-known/openid-configuration`. The issuer is `OIDC_ISSUER` of the server:
-  `http://localhost:8180/realms/rts` locally, `https://rts-staging.<tailnet>.ts.net:8444/realms/rts` on staging.
+  `http://localhost:8180/realms/rts` locally, `https://rts-staging.<tailnet>.ts.net:10000/realms/rts` on staging.
 - Ask for the scopes `openid offline_access`. `offline_access` gives an offline refresh token, which outlives the
   realm's 30-minute idle timeout and its 10-hour session limit. A driver's app can then keep its login for days
   (Keycloak's default offline idle timeout is 30 days) without asking for the password again.
@@ -99,7 +131,9 @@ must do:
 
 The "Register" link on Keycloak's login page is the guest sign-up. The app needs no screen of its own for it.
 
-On staging, Keycloak answers on the tailnet only (port 8444), so a phone must run Tailscale to log in there.
+On staging, the login answers on the internet at port 10000, so a phone needs no Tailscale. The issuer moved there
+from port 8444 on 2026-12-02. A phone that logged in before then holds tokens with the old issuer: its refresh fails,
+and the user must log in again.
 
 ## Before production
 
