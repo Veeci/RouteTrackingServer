@@ -100,9 +100,9 @@ data class JwtConfig(
 )
 
 /**
- * The identity provider of the admin dashboard (phase 12g): its RS256 access tokens are accepted next to the server's
- * own HS256 tokens. An empty [issuer], the default, turns them off. Staff then log in only with the dev login, which
- * production does not mount. Hoplite maps `OIDC_ISSUER` to [issuer] and `OIDC_ROLECLAIM` to [roleClaim].
+ * The identity provider of staff (phase 12g), drivers and guests: its RS256 access tokens are accepted next to the
+ * server's own HS256 tokens. An empty [issuer], the default, turns them off. Everyone then logs in only with the dev
+ * login, which production does not mount. Hoplite maps `OIDC_ISSUER` to [issuer] and `OIDC_ROLECLAIM` to [roleClaim].
  */
 data class OidcConfig(
     /** The provider's issuer URL, exactly as it writes `iss`, for example `https://sso.example/realms/rts`. */
@@ -116,10 +116,14 @@ data class OidcConfig(
     val jwks: String = "",
     /** The claim with the user's roles. Dots walk into objects: Keycloak's realm roles are in `realm_access.roles`. */
     val roleClaim: String = "realm_access.roles",
-    /** The provider's role that maps to ADMIN. ADMIN wins when a user has both. */
+    /** The provider's role that maps to ADMIN. When a user has several roles, ADMIN, OPERATOR, DRIVER, GUEST wins in that order. */
     val adminRole: String = "rts-admin",
     /** The provider's role that maps to OPERATOR. */
     val operatorRole: String = "rts-operator",
+    /** The provider's role that maps to DRIVER. Only staff grant it; self-registration never does. */
+    val driverRole: String = "rts-driver",
+    /** The provider's role that maps to GUEST. Keycloak's default roles grant it to every new account. */
+    val guestRole: String = "rts-guest",
 ) {
     val enabled: Boolean get() = issuer.isNotBlank()
 

@@ -50,6 +50,12 @@ class TestProvider : AutoCloseable {
 
     fun operator(subject: String = newSubject()): String = token(subject = subject, roles = listOf(OPERATOR_ROLE))
 
+    /** A driver as Keycloak issues one: the default guest role next to the driver role that staff granted. */
+    fun driver(subject: String = newSubject()): String = token(subject = subject, roles = listOf(GUEST_ROLE, DRIVER_ROLE))
+
+    /** A guest who signed up: the guest role comes from the realm's default roles. */
+    fun guest(subject: String = newSubject()): String = token(subject = subject, roles = listOf(GUEST_ROLE))
+
     /** A token as the provider writes it. Every part can be changed to make the token wrong in one way. */
     fun token(
         subject: String = newSubject(),
@@ -106,6 +112,8 @@ class TestProvider : AutoCloseable {
         const val AUDIENCE = "rts-api"
         const val ADMIN_ROLE = "rts-admin"
         const val OPERATOR_ROLE = "rts-operator"
+        const val DRIVER_ROLE = "rts-driver"
+        const val GUEST_ROLE = "rts-guest"
         private const val JWKS_PATH = "/realms/rts/protocol/openid-connect/certs"
         private const val TOKEN_TTL_S = 300L
         private const val KEY_BITS = 2048

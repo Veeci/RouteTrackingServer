@@ -75,7 +75,7 @@ is closed, and sign-up and login for guests and drivers.
 
 | # | Problem | What happens now | Source |
 |---|---|---|---|
-| 27 | How users log in | Staff log in through Keycloak (row 99). Guests and drivers have no real login: `POST /api/v1/dev/tokens` creates a user of any role with no password. It exists in dev and test, and on staging behind the staging access token. Production never mounts it. **Open** for guests and drivers | Built P3, P12 |
+| 27 | How users log in | Everyone logs in through Keycloak (row 99). Staff create drivers in the admin console and give them `rts-driver`. Guests sign up with email and password on Keycloak's own page, and the realm's default roles give them `rts-guest`. Sign-up never grants `rts-driver`. Google sign-in is not built. The mobile app uses the public client `rts-mobile` (Authorization Code with PKCE). `POST /api/v1/dev/tokens` stays for dev, test and staging, and production never mounts it | Built P3, P12, decided 2026-12-02 |
 | 28 | Token signing | JWT with HMAC-SHA256 and `JWT_SECRET`. The server does not start when the secret is missing or short | Built P3 |
 | 29 | A guest connects to the driver socket | The socket closes with 4403 | Built P3 |
 
@@ -193,7 +193,7 @@ is closed, and sign-up and login for guests and drivers.
 | 96 | Who can reach the dashboard in staging | Only devices in our Tailscale network. The dashboard and the admin API are not on the public internet; the drivers' and guests' API still is | Decided P12 (D2) |
 | 97 | How operators log in before a real login exists | A staging-only login with the staging access token. It renews the operator's 15-minute token by itself while the tab is open. Production never has it | Decided P12 (D3) |
 | 98 | Which map the dashboard shows | OpenFreeMap street tiles, free and without a key | Decided P12 (D6) |
-| 99 | Who gives staff their accounts in production | Keycloak, self-hosted, with a standard login (OpenID Connect with PKCE). Its realm roles give the operator and admin rights | Decided P12 (D7, 2026-11-25) |
+| 99 | Who gives accounts in production | Keycloak, self-hosted, with a standard login (OpenID Connect with PKCE), for staff, drivers and guests. Its realm roles `rts-admin`, `rts-operator`, `rts-driver` and `rts-guest` map to the four roles. An account with several acts in the widest: admin, operator, driver, then guest | Decided P12 (D7, 2026-11-25), widened 2026-12-02 |
 | 100 | How staff watch one trip live | On a separate staff channel. The guest's channel stays for guests only | Decided P12 (D8) |
 | 101 | A staff member watches a trip | It counts as a watcher, so the driver's phone switches to high accuracy, as for a guest. A hidden dashboard tab closes its live channels, which also gives the driver's battery back | Built P12 (12a, 12d) |
 | 102 | Reasons for staff actions | Every dashboard action asks for a reason, even where the server would accept none (enabling a driver, every command). The audit log keeps the reason of every command | Built P12 (12c), Fix #61 |
@@ -212,12 +212,11 @@ is closed, and sign-up and login for guests and drivers.
 
 ## Open questions, most important first
 
-1. Login for guests and drivers: who issues their tokens in production, and how do they sign up (row 27)?
-2. Dispatch: should drivers see every open trip, only nearby ones, or should the server assign trips (row 2)?
-3. May a guest have several trips at once (row 5)?
-4. After how long does an unaccepted trip expire (row 6)?
-5. May the guest or the driver cancel a started ride, and is there a "guest did not show up" stage (row 8)?
-6. May staff reassign a trip to another driver (row 9)?
-7. Do we want auto-arrive, and may the driver undo it (row 35)?
-8. Is rejecting every mock fix the right policy (row 14)?
-9. Lower `shutdownTimeout` to 7 s (row 32)?
+1. Dispatch: should drivers see every open trip, only nearby ones, or should the server assign trips (row 2)?
+2. May a guest have several trips at once (row 5)?
+3. After how long does an unaccepted trip expire (row 6)?
+4. May the guest or the driver cancel a started ride, and is there a "guest did not show up" stage (row 8)?
+5. May staff reassign a trip to another driver (row 9)?
+6. Do we want auto-arrive, and may the driver undo it (row 35)?
+7. Is rejecting every mock fix the right policy (row 14)?
+8. Lower `shutdownTimeout` to 7 s (row 32)?
