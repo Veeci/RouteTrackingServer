@@ -1,7 +1,8 @@
 # Product decisions
 
 Every business rule the server applies today, where it came from, and the questions nobody has answered
-yet. Written on 2026-11-12, with `main` at `d0c2b15` (phases 0 to 3 merged).
+yet. Written on 2026-11-12, with `main` at `d0c2b15` (phases 0 to 3 merged). Brought up to date on 2026-12-02,
+with every phase built except production (10d) and the capacity report.
 
 The Source column says who decided:
 
@@ -20,12 +21,14 @@ Rows marked **Open** need a product decision.
 A guest books a trip. A driver accepts it and drives. The guest watches the driver's position, the distance
 and the ETA live.
 
-Not built yet: road routing (phase 6), arriving, stale and low-battery notices (4), remote SDK commands (5),
-history and export (8), SDK health reports (9), several server instances (10), the admin dashboard (11) and a
-staging server (1.5).
+Around that core the server also plans road routes, raises arriving, stale and low-battery notices, sends
+commands to the SDK, keeps history and exports, reports SDK health, runs on several instances, and serves an
+admin dashboard. Staging runs on one home laptop.
+
+Not built yet: production (phase 10d) and the capacity report.
 
 Not in any plan: payments and pricing, automatic driver matching, ratings, push notifications while the app
-is closed, and sign-up and login for real users.
+is closed, and sign-up and login for guests and drivers.
 
 ## Trips
 
@@ -39,7 +42,7 @@ is closed, and sign-up and login for real users.
 | 6 | A trip nobody accepts | It stays REQUESTED forever. **Open** | Gap |
 | 7 | Trip stages | REQUESTED, ACCEPTED, ARRIVED, IN_PROGRESS, then COMPLETED or CANCELLED | Plan |
 | 8 | Who may cancel, and until when | The guest or the assigned driver, until ARRIVED. A started ride cannot be cancelled. There are no reasons, no fees and no "guest did not show up" stage. **Open** | Plan |
-| 9 | Who moves a trip forward | Only the assigned driver (arrive, start, complete). An admin can read every trip but cannot act on one. **Open** | Plan |
+| 9 | Who moves a trip forward | Only the assigned driver (arrive, start, complete). Staff (OPERATOR and ADMIN) may cancel any trip that has not ended, a ride in progress too, with a reason that goes only to the audit log. Nobody can reassign a trip. **Open** for reassigning | Plan, Built P11 |
 | 10 | Someone guesses another person's trip id | They get TRIP_NOT_FOUND, the same answer as for a trip that does not exist | Plan |
 | 11 | A guest taps "book" twice | The `Idempotency-Key` header makes the second request return the first trip | Plan |
 | 12 | Two changes to one trip at once | The second change gets 412 VERSION_MISMATCH and must read the trip again | Built P3 |
@@ -55,7 +58,7 @@ is closed, and sign-up and login for real users.
 | 17 | The first fix of a session is wrong | Later correct fixes look like jumps and are rejected. A reset after several rejections in a row would fix it. Known limit | Built P2 |
 | 18 | Another phone reuses a driver's session | Refused with SESSION_DEVICE_MISMATCH | Built P2 |
 | 19 | GMS phones compared with AOSP phones | The SDK does not yet say which location stack made a fix, so the server stores UNKNOWN. The phase 9 report needs an SDK change | Built P2 |
-| 20 | Limits | 100 fixes per batch, 20 messages per second per socket, 64 KiB per frame, 300 HTTP requests per minute per IP. Behind a proxy every client shares one IP until phase 1.5. **Open** | Plan |
+| 20 | Limits | 100 fixes per batch, 20 messages per second per socket, 64 KiB per frame, 300 HTTP requests per minute per IP. Behind Funnel on staging, the server reads the client's address from `X-Forwarded-For`, so each tester has a limit of their own (T1b.4, 2026-12-02) | Plan, Built P1.5 |
 
 ## What the guest sees
 
@@ -72,7 +75,7 @@ is closed, and sign-up and login for real users.
 
 | # | Problem | What happens now | Source |
 |---|---|---|---|
-| 27 | How users log in | There is no real login. `POST /api/v1/dev/tokens` creates a user of any role with no password, and exists only in dev and test. Production login is not designed. **Open** | Built P3 |
+| 27 | How users log in | Staff log in through Keycloak (row 99). Guests and drivers have no real login: `POST /api/v1/dev/tokens` creates a user of any role with no password. It exists in dev and test, and on staging behind the staging access token. Production never mounts it. **Open** for guests and drivers | Built P3, P12 |
 | 28 | Token signing | JWT with HMAC-SHA256 and `JWT_SECRET`. The server does not start when the secret is missing or short | Built P3 |
 | 29 | A guest connects to the driver socket | The socket closes with 4403 | Built P3 |
 
@@ -171,7 +174,7 @@ is closed, and sign-up and login for real users.
 | 82 | How long a staff token lasts | 15 minutes, against 12 hours for guests and drivers, because it can do more | Built P11 (11a) |
 | 83 | A disabled driver | Their sockets close at once on every instance, and a new session is refused. Their tokens still work for REST until they expire. A reason is required and kept | Built P11 (11a) |
 | 84 | What the audit log keeps | Every admin action with who, when, the target, the reason and the request id. It is never changed or deleted | Built P11 (11a) |
-| 85 | When a driver counts as online on the fleet view | Their phone sent a fix or a device status in the last 60 seconds, the stale time guests see too. The phone's own times count, so a phone that uploads old buffered fixes shows as offline until a fresh one arrives | Built P11 (11b) |
+| 85 | When a driver counts as online on the fleet view | The server heard from their phone in the last 60 seconds, by the server's own clock. A phone with a wrong clock, or a backlog of events behind the server, no longer hides a driver. A driver can show online with an older position, so the dashboard shows the position's age | Built P11 (11b), Fix #65 |
 | 86 | Where a driver is on the map | At their newest accepted fix. A late, older fix never moves them back | Built P11 (11b) |
 | 87 | What the overview shows | Online drivers, drivers on a trip, active trips and disabled drivers, at most 10 seconds old. Fixes per minute and ack latency stay in Grafana | Built P11 (11b) |
 | 88 | Who sees the fleet | OPERATOR and ADMIN see the driver list, a driver's detail and the overview. Only ADMIN downloads the CSV or rebuilds the view | Built P11 (11b) |
@@ -182,7 +185,7 @@ is closed, and sign-up and login for real users.
 | 93 | Which websites may call the admin API | Only the dashboard origins the server is configured with. No cookies: the dashboard sends its token itself, so another website cannot act as a logged-in operator | Built P11 (11c) |
 | 94 | How the dashboard opens the live map | With a ticket that works once and lasts 30 seconds, so the operator's token never appears in a URL or a log | Built P11 (11c) |
 
-## Phase 12 (planned, decided 2026-11-20)
+## Phase 12 (built 2026-11-20 to 2026-11-30, decided 2026-11-20)
 
 | # | Problem | What will happen | Source |
 |---|---|---|---|
@@ -192,17 +195,29 @@ is closed, and sign-up and login for real users.
 | 98 | Which map the dashboard shows | OpenFreeMap street tiles, free and without a key | Decided P12 (D6) |
 | 99 | Who gives staff their accounts in production | Keycloak, self-hosted, with a standard login (OpenID Connect with PKCE). Its realm roles give the operator and admin rights | Decided P12 (D7, 2026-11-25) |
 | 100 | How staff watch one trip live | On a separate staff channel. The guest's channel stays for guests only | Decided P12 (D8) |
+| 101 | A staff member watches a trip | It counts as a watcher, so the driver's phone switches to high accuracy, as for a guest. A hidden dashboard tab closes its live channels, which also gives the driver's battery back | Built P12 (12a, 12d) |
+| 102 | Reasons for staff actions | Every dashboard action asks for a reason, even where the server would accept none (enabling a driver, every command). The audit log keeps the reason of every command | Built P12 (12c), Fix #61 |
+| 103 | How long lists page | "Next", "Previous" and "First page", never page numbers, because the server pages by key. A shared link opens the same filters | Built P12 (12c) |
+| 104 | Which lists refresh by themselves | The driver list does not, because its order changes while staff read it. The first page of trips refreshes every 10 seconds, because a trip never changes its place | Built P12 (12c, 12e) |
+| 105 | Drivers on the live map | One dot each below the server's 5 000-driver limit, with no grouping in the browser. Dots jump every 2 seconds, with no animation between updates | Built P12 (12d) |
+| 106 | Staff watching an active trip | Live, with the trail since the page opened. Before the first live position, the driver's last known position, marked as such | Built P12 (12e) |
+| 107 | Staff accounts on staging | Keycloak runs on the staging laptop, reachable only in our Tailscale network. The staging-only login of row 97 stays for testers | Built P12 (12h) |
+
+## Staging (phase 1.5, decided 2026-11-16 to 2026-12-02)
+
+| # | Problem | What happens now | Source |
+|---|---|---|---|
+| 108 | Where staging runs | On one home laptop behind Tailscale Funnel, at no cost. A merge to `main` deploys it, and a failed smoke test rolls it back | Plan |
+| 109 | Staging backups | A nightly dump of both databases, kept 14 days on the same laptop. A disk failure loses staging and its dumps together. Accepted on 2026-12-02, when the second laptop was dropped, because staging data can be made again | Decided 2026-12-02 |
 
 ## Open questions, most important first
 
-1. Login: who issues tokens in production, and how do guests and drivers sign up (row 27)?
+1. Login for guests and drivers: who issues their tokens in production, and how do they sign up (row 27)?
 2. Dispatch: should drivers see every open trip, only nearby ones, or should the server assign trips (row 2)?
 3. May a guest have several trips at once (row 5)?
 4. After how long does an unaccepted trip expire (row 6)?
-5. May a started ride be cancelled, and is there a "guest did not show up" stage (row 8)?
-6. May an admin cancel or reassign a trip (row 9)?
+5. May the guest or the driver cancel a started ride, and is there a "guest did not show up" stage (row 8)?
+6. May staff reassign a trip to another driver (row 9)?
 7. Do we want auto-arrive, and may the driver undo it (row 35)?
 8. Is rejecting every mock fix the right policy (row 14)?
-9. How long do we keep drivers' location history? Phase 10 plans retention but sets no number.
-10. Lower `shutdownTimeout` to 7 s (row 32)?
-11. Is one shared IP behind a proxy acceptable until phase 1.5 (row 20)?
+9. Lower `shutdownTimeout` to 7 s (row 32)?

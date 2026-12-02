@@ -1,6 +1,5 @@
 package veeci.practicing.rts.protocol
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import com.networknt.schema.InputFormat
 import com.networknt.schema.SchemaLocation
 import com.networknt.schema.SchemaRegistry
@@ -16,6 +15,7 @@ import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import tools.jackson.dataformat.yaml.YAMLMapper
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -78,12 +78,11 @@ class GoldenFilesTest {
         .validate(frame, InputFormat.JSON)
 
     private fun asyncApiMessageNames(): Set<String> {
-        val document = YAMLMapper().readTree(javaClass.getResource("/asyncapi/rts-ws-v1.yaml"))
+        val document = javaClass.getResourceAsStream("/asyncapi/rts-ws-v1.yaml")!!.use { YAMLMapper().readTree(it) }
         return document
             .path("components")
             .path("messages")
-            .fieldNames()
-            .asSequence()
+            .propertyNames()
             .toSet()
     }
 
