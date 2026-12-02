@@ -38,7 +38,7 @@ services:
       # Empty: one instance, no Redis. /health/ready then has no redis check (it is never critical anyway).
       REDIS_URL: ""
       # false until T1b.4 has checked which headers Funnel sends. Set it in /srv/rts/.env to try it.
-      HTTP_TRUSTFORWARDEDHEADERS: ${HTTP_TRUSTFORWARDEDHEADERS:-false}
+      HTTP_TRUSTFORWARDEDHEADERS: ${HTTP_TRUSTFORWARDEDHEADERS:-true}
       # The admin plane's own port (phase 12a): /api/v1/admin and /ws/v1/admin answer only here, and 8080 answers 404
       # for them, so Funnel never reaches the admin API. Health, dev tokens and the trip routes answer on both ports.
       HTTP_ADMINPORT: "8081"
