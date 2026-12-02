@@ -356,7 +356,7 @@ client reported the end of the TCP connection after its own close.
 - [x] T2.6 `DriverSocket` + mapper; `TrackingModule` (Koin); remove echo socket from dev. (The echo socket stays; see above.)
 - [x] T2.7 `tools/simulator` driver command; GPX fixtures; TC-2-PIP-16 (needs the GPX reader).
 - [x] T2.8 E2E tests; k6 ingest script; coverage gate on `tracking.domain` / `tracking.application`.
-- [ ] T2.9 Extend the staging smoke test (phase 1.5) with a simulator run: replay `straight_2km.gpx`, expect every batch ACKed. **Deferred with phase 1.5.**
+- [x] T2.9 Extend the staging smoke test (phase 1.5) with a simulator run: replay `straight_2km.gpx`, expect every batch ACKed. The `smoke` job in `deploy-staging.yml` gets a dev token through `StagingGate` (the simulator reads `STAGING_ACCESS_TOKEN`) and replays the route through Funnel.
 
 ## Test plan
 

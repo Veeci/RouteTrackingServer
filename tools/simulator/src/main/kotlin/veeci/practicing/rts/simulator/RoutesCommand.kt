@@ -2,6 +2,7 @@ package veeci.practicing.rts.simulator
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -19,19 +20,34 @@ internal suspend fun devToken(
     url: String,
     role: String,
     displayName: String? = null,
+): Pair<String, String>? = HttpClient(CIO).use { devToken(it, url, role, displayName, System.getenv(STAGING_TOKEN_ENV)) }
+
+/**
+ * Staging puts the dev routes behind `StagingGate` (phase 1.5), so [stagingToken], when set, goes in its header. It comes
+ * from the environment, not an option, so the secret stays out of the process list and the shell history.
+ */
+internal suspend fun devToken(
+    http: HttpClient,
+    url: String,
+    role: String,
+    displayName: String?,
+    stagingToken: String?,
 ): Pair<String, String>? {
     val name = displayName?.let { ""","displayName":"$it"""" } ?: ""
-    HttpClient(CIO).use { http ->
-        val response =
-            http.post("$url/api/v1/dev/tokens") {
-                contentType(ContentType.Application.Json)
-                setBody("""{"role":"$role"$name}""")
-            }
-        if (!response.status.isSuccess()) return null.also { println("${response.status}: ${response.bodyAsText()}") }
-        val body = ProtocolJson.parseToJsonElement(response.bodyAsText()).jsonObject
-        return body.getValue("userId").jsonPrimitive.content to body.getValue("token").jsonPrimitive.content
-    }
+    val response =
+        http.post("$url/api/v1/dev/tokens") {
+            contentType(ContentType.Application.Json)
+            stagingToken?.takeIf { it.isNotEmpty() }?.let { header(STAGING_TOKEN_HEADER, it) }
+            setBody("""{"role":"$role"$name}""")
+        }
+    if (!response.status.isSuccess()) return null.also { println("${response.status}: ${response.bodyAsText()}") }
+    val body = ProtocolJson.parseToJsonElement(response.bodyAsText()).jsonObject
+    return body.getValue("userId").jsonPrimitive.content to body.getValue("token").jsonPrimitive.content
 }
+
+/** The same name as `STAGING_TOKEN_HEADER` in the app's `StagingGate.kt`; the simulator does not depend on `:app`. */
+internal const val STAGING_TOKEN_HEADER = "X-Staging-Token"
+internal const val STAGING_TOKEN_ENV = "STAGING_ACCESS_TOKEN"
 
 internal suspend fun routes(values: Map<String, String>): Boolean {
     val url = values["url"] ?: "http://localhost:8080"

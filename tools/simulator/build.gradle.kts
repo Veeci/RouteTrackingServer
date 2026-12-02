@@ -28,6 +28,7 @@ testing {
             useJUnitJupiter(libs.versions.junit)
             dependencies {
                 implementation(libs.kotest.assertions)
+                implementation(ktorLibs.client.mock)
             }
         }
     }
