@@ -51,7 +51,9 @@ export default defineConfig({
         ? []
         : [
             {
-              command: 'npx vite build --outDir dist-oidc && npx vite preview --outDir dist-oidc --port 4174',
+              // Vite 8.4 allows one build or preview per project; this second server skips that lock.
+              command:
+                'npx vite build --bypass-lock --outDir dist-oidc && npx vite preview --bypass-lock --outDir dist-oidc --port 4174',
               url: OIDC_PREVIEW_URL,
               reuseExistingServer: !ci,
               timeout: 120_000,
