@@ -27,7 +27,8 @@ token with `read:packages` in `~/.gradle/gradle.properties` as `gpr.user` and `g
 use its own `GITHUB_TOKEN`: Maven packages take their permissions from the linked repository, so only workflows
 in this repository can read them with `GITHUB_TOKEN`, and the package settings have no **Manage Actions access**.
 Store the same kind of token as the secret `GPR_KEY` in the SDK repository and pass it to Gradle as
-`ORG_GRADLE_PROJECT_gpr.user: Veeci` and `ORG_GRADLE_PROJECT_gpr.key: ${{ secrets.GPR_KEY }}`.
+the job variables `GPR_USER: Veeci` and `GPR_KEY: ${{ secrets.GPR_KEY }}`. Avoid
+`ORG_GRADLE_PROJECT_gpr.key`: Gradle did not see a variable name with a dot in it on GitHub Actions.
 
 ```kotlin
 // settings.gradle.kts of the SDK
@@ -35,8 +36,8 @@ dependencyResolutionManagement {
     repositories {
         maven("https://maven.pkg.github.com/Veeci/RouteTrackingServer") {
             credentials {
-                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
-                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+                username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GPR_USER")
+                password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GPR_KEY")
             }
             content { includeGroup("veeci.practicing") }
         }
