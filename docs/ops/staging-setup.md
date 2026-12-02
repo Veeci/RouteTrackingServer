@@ -543,19 +543,22 @@ inside the container. Items 1 to 3 show what Funnel sends. The check after a dep
    ```
 
 If `X-Forwarded-For` holds the phone's public address, the default is right. After a deploy, check that each
-client gets its own rate limit:
+client gets its own rate limit. Every response carries `x-ratelimit-remaining`, the tokens left in that client's
+bucket of 300 a minute, and `x-ratelimit-reset`, the time the bucket refills. Read them instead of forcing a `429`:
+through the tailnet each request takes about 1 second, so one client cannot send 300 in a minute.
 
-1. From your Mac on Wi-Fi, use up the limit of 300 requests a minute. The last lines must print `429`:
+1. From your Mac, run this. It reads your counter, waits 20 seconds, and reads it again:
 
    ```bash
-   for i in $(seq 1 310); do curl -s -o /dev/null -w '%{http_code}\n' https://rts-staging.<tailnet>.ts.net/health/live; done | sort | uniq -c
+   U=https://rts-staging.<tailnet>.ts.net/health/live; h(){ curl -s -D - -o /dev/null $U | grep -iE 'remaining|reset'; }; h; echo ">>> reload the phone 5 times now"; sleep 20; h
    ```
 
-2. Within the same minute, open `https://rts-staging.<tailnet>.ts.net/health/live` on a phone on mobile data. It must
-   answer `200`, because the phone has a limit of its own. A `429` on the phone means every client still shares one.
+2. During the 20 seconds, reload `https://rts-staging.<tailnet>.ts.net/health/live` 5 times on a phone on mobile data.
 
-The request log does not record the client address, so the rate limit is the check. If the phone gets `429`, Funnel
-sent no usable header, or the flag is off. Run
+If `remaining` falls by 1 and `reset` stays the same, each client has its own bucket. If it falls by about 6, the
+phone and the Mac share one. If `reset` changed, a new minute started between the reads, so run it again.
+
+If they share one, Funnel sent no usable header, or the flag is off. Run
 `sudo grep HTTP_TRUSTFORWARDEDHEADERS /srv/rts/.env` to see whether `.env` overrides the default. If Funnel sends no
 usable header, set `HTTP_TRUSTFORWARDEDHEADERS=false`, raise `HTTP_RATELIMITPERMINUTE` for staging in `.env`, and note
 it in the phase plan. Record what you saw in the phase plan.
