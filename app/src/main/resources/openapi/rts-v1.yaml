@@ -905,6 +905,8 @@ paths:
           content:
             text/plain:
               schema: { type: string }
+        '404':
+          description: The request came through Tailscale Funnel (header `Tailscale-Funnel-Request`), so the public staging URL does not publish metrics. Empty body.
         '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
